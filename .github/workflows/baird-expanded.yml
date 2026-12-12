@@ -1,0 +1,87 @@
+name: Baird expanded evidence test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: Collect product evidence
+        run: |
+          python - <<'PY'
+          import asyncio, json, re
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from playwright.async_api import async_playwright
+          def parse(result):
+              body = result['text']
+              def money(s): return float(s.replace(',', ''))
+              products = [json.loads(x) for x in result['json_ld']]
+              product = next(x for x in products if x.get('@type') == 'Product')
+              offer = product['offers']
+              displayed = money(re.search(r'TOTAL PRICE\s*£([\d,]+\.\d{2})', body).group(1))
+              block = body.split('QUANTITY\nEACH', 1)[1].split('SPECIFICATION', 1)[0]
+              tiers = [{'minimum': int(q), 'unit_price': money(v)} for q,v in re.findall(r'(\d+)\+\s*£([\d,]+\.\d{2})', block)]
+              if not tiers or tiers[0]['minimum'] != 1 or tiers[0]['unit_price'] != displayed or float(offer['price']) != displayed or offer['priceCurrency'] != 'GBP':
+                  raise ValueError('Price cross-check failed')
+              if 'In stock' not in body or not offer['availability'].endswith('/InStock'):
+                  raise ValueError('Stock cross-check failed')
+              return {'dealer':'Baird & Co','coin':'sovereign','url':result['url'],'observed_at':result['observed_at'],'unit_price':displayed,'quantity_tiers':tiers,'stock':'in_stock','gold_spot_gbp_oz':money(re.search(r'GOLD\s*£([\d,]+\.\d{2}) /oz',body).group(1)),'silver_spot_gbp_oz':money(re.search(r'SILVER\s*£([\d,]+\.\d{2}) /oz',body).group(1)),'delivery':None,'buyback_per_coin':None,'vat_included':None,'fresh_verified':False,'status':'PRICE CROSS-CHECKED; DELIVERED OFFER UNVERIFIED'}
+          async def main():
+              from urllib.parse import urlparse
+              base = 'https://www.bairdmint.com'
+              seeds = [base+'/product/sovereign-coin-kciii-2027-uk', base+'/delivery', base+'/shop/gold', base+'/shop/silver']
+              results = []
+              async with async_playwright() as p:
+                  browser = await p.chromium.launch()
+                  page = await browser.new_page()
+                  queue = list(seeds)
+                  seen = set()
+                  while queue and len(seen) < 16:
+                      url = queue.pop(0)
+                      if url in seen: continue
+                      seen.add(url)
+                      r = {'url':url,'observed_at':datetime.now(timezone.utc).isoformat()}
+                      results.append(r)
+                      try:
+                          response = await page.goto(url, wait_until='domcontentloaded', timeout=30000)
+                          r['http_status'] = response.status if response else None
+                          r['final_url'] = page.url
+                          if not response or response.status >= 400: raise RuntimeError('HTTP failure')
+                          await page.wait_for_timeout(2500)
+                          body = await page.locator('body').inner_text(timeout=10000)
+                          if re.search(r'captcha|verify you are human|access denied',body[:2000],re.I): raise RuntimeError('Possible access restriction; stopped')
+                          r.update(text=body,title=await page.title(),json_ld=await page.locator('script[type="application/ld+json"]').all_text_contents())
+                          links = await page.locator('a[href]').evaluate_all("els => els.map(a => ({text:a.innerText.trim(),url:a.href}))")
+                          r['links'] = links
+                          for link in links:
+                              u=link['url']; label=link['text']+' '+u
+                              if urlparse(u).hostname != 'www.bairdmint.com': continue
+                              if re.search(r'britannia|buyback|sell.to.us|sell.your|delivery',label,re.I) and u not in seen and u not in queue:
+                                  queue.append(u)
+                          if url == seeds[0]:
+                              try: r['structured']=parse(r)
+                              except Exception as exc: r['parse_error']=str(exc)
+                      except Exception as exc: r['error']=str(exc)
+                  await browser.close()
+              Path('evidence.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
+              print(json.dumps([{'url':r['url'],'http_status':r.get('http_status'),'error':r.get('error'),'structured':bool(r.get('structured'))} for r in results],indent=2))
+              if not any(r.get('structured') for r in results): raise SystemExit(1)
+          asyncio.run(main())
+          PY
+      - name: Save test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baird-expanded-evidence
+          path: evidence.json
+          retention-days: 7
