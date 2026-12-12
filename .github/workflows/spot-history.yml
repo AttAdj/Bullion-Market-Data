@@ -1,0 +1,44 @@
+name: Independent spot history
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bullion-public
+  cancel-in-progress: false
+jobs:
+  read:
+    if: github.repository == 'AttAdj/Bullion-Market-Data' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      batch: ${{ steps.quotes.outputs.data }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: quotes
+        run: python3 -I spot.py collect >> "$GITHUB_OUTPUT"
+  archive:
+    needs: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+      - name: Validate and archive a single public snapshot
+        env:
+          BATCH: ${{ needs.read.outputs.batch }}
+        run: |
+          file=$(python3 -I spot.py save)
+          git add -- "$file"
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Independent spot observation'
+          git push origin HEAD:main
