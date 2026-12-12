@@ -59,7 +59,7 @@ def parse(dealer,r):
     elif dealer in ('atkinsons','chards'):
         parsed=[item_tiers(t,coin=='silver_britannia') for t in r.get('tables',[])]
         choices=[item for item in parsed if item[0]]
-        tiers,inclusive=choices[0] if len(choices)==1 else ([],False)
+        tiers,inclusive=choices[0] if choices and all(c==choices[0] for c in choices) else ([],False)
         unit=next((v for q,v in tiers if q==1),None)
         if dealer=='atkinsons':stock='out_of_stock' if 'Notify Me When Available' in head else 'in_stock' if 'Add To Basket' in head else 'unknown'; vat=(inclusive if coin=='silver_britannia' else 'VAT Free' in head); out['delivery']=0 if 'Free fully insured delivery on all UK orders' in head else None
         else:stock='out_of_stock' if re.search(r'(?im)^OUT OF STOCK$',head) else 'in_stock' if re.search(r'(?im)^IN STOCK$',head) and 'ADD TO BASKET' in head else 'unknown'; vat=coin!='silver_britannia' or inclusive
@@ -108,6 +108,41 @@ async def batch():
     return dict(zip(URLS,await asyncio.gather(*(collect(d) for d in URLS))))
 
 
+def validate_row(row,index):
+    expected=('sovereign','quarter_britannia','silver_britannia','silver_britannia')[index]
+    if row.get('coin',expected)!=expected or row.get('condition','unknown') not in ('new','pre-owned','unknown'):
+        raise ValueError('Product mismatch')
+    if row['stock'] not in ('unknown','in_stock','out_of_stock') or type(row['vat_verified'])!=bool or type(row.get('margin',False))!=bool:
+        raise ValueError('Invalid stock or tax')
+    title=row.get('title','')
+    if type(title)!=str or len(title)>250 or not title.isprintable():
+        raise ValueError('Invalid product title')
+    def price(value):
+        if type(value) not in (int,float) or not 0<value<=10000000:
+            raise ValueError('Invalid price')
+    if row.get('delivery') is not None and (type(row['delivery'])!=int or row['delivery']!=0):
+        raise ValueError('Unexpected delivery')
+    for key in ['unit_price','indicative_vat_price']:
+        if row.get(key) is not None:
+            price(row[key])
+    spots=row.get('spots',{})
+    if type(spots)!=dict or set(spots)-{'gold','silver'}:
+        raise ValueError('Invalid metals')
+    for value in spots.values():
+        price(value)
+    if type(row['tiers'])!=list or len(row['tiers'])>64:
+        raise ValueError('Invalid tiers')
+    for count,value in row['tiers']:
+        if type(count)!=int or not 1<=count<=1000000:
+            raise ValueError('Invalid quantity')
+        price(value)
+    if row['status']=='observed':
+        if not (row.get('coin') and row.get('unit_price') and row['vat_verified'] and row['stock']=='in_stock' and row.get('condition') in ('new','pre-owned')):
+            raise ValueError('Missing price evidence')
+        if row['tiers'] and [v for q,v in row['tiers'] if q==1]!=[row['unit_price']]:
+            row['status']='unverified'
+
+
 def save(data,folder,now):
     if set(data)!=set(URLS):
         raise ValueError('Unexpected dealer')
@@ -121,6 +156,7 @@ def save(data,folder,now):
                 raise ValueError('Unexpected observation')
             if set(row)-set('dealer url observed_at status tiers delivery stock vat_verified title coin margin condition unit_price spots indicative_vat_price'.split()):
                 raise ValueError('Unexpected field')
+            validate_row(row,urls.index(url))
             stamp=datetime.fromisoformat(row['observed_at'])
             if not timedelta(0)<=now-stamp<=timedelta(minutes=20):
                 raise ValueError('Expired observation')
