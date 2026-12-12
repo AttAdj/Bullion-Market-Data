@@ -1,6 +1,8 @@
 name: Bullion structured collector
 'on':
   workflow_dispatch: {}
+  schedule:
+  - cron: 17 * * * *
 permissions:
   contents: write
 concurrency:
@@ -15,9 +17,9 @@ jobs:
     - uses: actions/setup-python@v5
       with:
         python-version: '3.12'
-    - run: |-
-        pip install playwright
-        playwright install --with-deps chromium
+    - run: 'pip install playwright
+
+        playwright install --with-deps chromium'
     - name: Collect public snapshots
       run: "cat > targets.py <<'PYFILE'\nBLEYER=['https://www.bleyerbullion.co.uk/shop/gold/gold-coins/uk-gold-coins/gold-britannia-coins/2027-gold-britannia-1-4oz-coin/',\
         \ 'https://www.bleyerbullion.co.uk/shop/silver/silver-coins/uk-silver-coins/silver-britannia-coins/2027-silver-britannia-1oz-coin/',\
@@ -42,16 +44,16 @@ jobs:
         \ as zero.\"\"\"\nimport re,json,asyncio,sys,html,statistics\nfrom pathlib\
         \ import Path\nfrom datetime import datetime,timezone,timedelta\nfrom urllib.parse\
         \ import urljoin,urlparse\nfrom targets import D\nfrom collector import FINE,OZ\n\
-        PRICE=r'\xA3\\s*([\\d,]+\\.\\d{2})'\ndef num(s):return float(s.replace(',',''))\n\
+        PRICE=r'£\\s*([\\d,]+\\.\\d{2})'\ndef num(s):return float(s.replace(',',''))\n\
         def prices(s):return [num(x) for x in re.findall(PRICE,s)]\ndef parse(dealer,r):\n\
         \    url=r.get('requested_url',''); text=r.get('text',''); stamp=r.get('observed_at');\
         \ out=dict(dealer=dealer,url=url,observed_at=stamp,status='unverified',tiers=[],delivery=None,stock='unknown',vat_verified=False)\n\
         \    if r.get('error') or r.get('http_status')!=200:return dict(out,status='failed')\n\
         \    title=(r.get('headings') or [''])[0]; out['title']=title\n    s=title.lower();\
         \ coin='sovereign' if 'sovereign' in s and not re.search('half|quarter|double',s)\
-        \ else 'quarter_britannia' if 'britannia' in s and 'gold' in s and re.search(r'1/4|quarter|\xBC\
-        |0\\.25',s) else 'silver_britannia' if 'britannia' in s and 'silver' in s\
-        \ and re.search(r'1\\s*oz|1 ounce',s) else None\n    if not coin or re.search('proof|tube|box|set',s):return\
+        \ else 'quarter_britannia' if 'britannia' in s and 'gold' in s and re.search(r'1/4|quarter|¼|0\\\
+        .25',s) else 'silver_britannia' if 'britannia' in s and 'silver' in s and\
+        \ re.search(r'1\\s*oz|1 ounce',s) else None\n    if not coin or re.search('proof|tube|box|set',s):return\
         \ out\n    out['coin']=coin; out['margin']='margin scheme' in s or 'minty'\
         \ in s; out['condition']='pre-owned' if out['margin'] or '2010-2022' in s\
         \ else 'new' if '2027' in s else 'unknown'\n    head=text.split('Related Products')[0].split('Related\
@@ -63,30 +65,30 @@ jobs:
         n',head) else 'unknown'; vat=coin!='silver_britannia'; tiers=[(int(q),num(v))\
         \ for q,v in re.findall(r'(?m)^(\\d+)\\+\\s*\\n'+PRICE,head)]\n        if\
         \ not vat and unit:out['indicative_vat_price']=round(unit*1.2,2)\n    elif\
-        \ dealer in ('atkinsons','chards'):\n        for table in r.get('tables',[]):\n\
-        \            if 'QUANTITY' not in table.upper() or not re.search('PER ITEM|Each',table,re.I):continue\n\
-        \            for line in table.splitlines():\n                m=re.match(r'\\\
-        s*(\\d+)\\s*(?:\\+| - \\d+)?\\t',line); pp=prices(line)\n                if\
-        \ m and pp:tiers.append((int(m[1]),pp[-2] if dealer=='atkinsons' else pp[-1]))\n\
-        \            if tiers:break\n        unit=next((v for q,v in tiers if q==1),None)\n\
-        \        if dealer=='atkinsons':stock='out_of_stock' if 'Notify Me When Available'\
-        \ in head else 'in_stock' if 'Add To Basket' in head else 'unknown'; vat=('Each\
-        \ (Inc Vat)' in table if coin=='silver_britannia' else 'VAT Free' in head);\
-        \ out['delivery']=0 if 'Free fully insured delivery on all UK orders' in head\
-        \ else None\n        else:stock='out_of_stock' if re.search(r'(?im)^OUT OF\
-        \ STOCK$',head) else 'in_stock' if re.search(r'(?im)^IN STOCK$',head) and\
-        \ 'ADD TO BASKET' in head else 'unknown'; vat=coin!='silver_britannia' or\
-        \ 'PER ITEM INC VAT' in table or (out['margin'] and '(Special Scheme)' in\
-        \ head)\n    elif dealer=='bleyer':\n        segment=head.split(title,1)[-1];\
+        \ dealer in ('atkinsons','chards'):\n        table=''\n        for table in\
+        \ r.get('tables',[]):\n            if 'QUANTITY' not in table.upper() or not\
+        \ re.search('PER ITEM|Each',table,re.I):continue\n            for line in\
+        \ table.splitlines():\n                m=re.match(r'\\s*(\\d+)\\s*(?:\\+|\
+        \ - \\d+)?\\t',line); pp=prices(line)\n                if m and pp:tiers.append((int(m[1]),pp[-2]\
+        \ if dealer=='atkinsons' else pp[-1]))\n            if tiers:break\n     \
+        \   unit=next((v for q,v in tiers if q==1),None)\n        if dealer=='atkinsons':stock='out_of_stock'\
+        \ if 'Notify Me When Available' in head else 'in_stock' if 'Add To Basket'\
+        \ in head else 'unknown'; vat=('Each (Inc Vat)' in table if coin=='silver_britannia'\
+        \ else 'VAT Free' in head); out['delivery']=0 if 'Free fully insured delivery\
+        \ on all UK orders' in head else None\n        else:stock='out_of_stock' if\
+        \ re.search(r'(?im)^OUT OF STOCK$',head) else 'in_stock' if re.search(r'(?im)^IN\
+        \ STOCK$',head) and 'ADD TO BASKET' in head else 'unknown'; vat=coin!='silver_britannia'\
+        \ or 'PER ITEM INC VAT' in table or (out['margin'] and '(Special Scheme)'\
+        \ in head)\n    elif dealer=='bleyer':\n        segment=head.split(title,1)[-1];\
         \ m=re.search(PRICE+r'\\s*\\((VAT Exempt|ex\\. VAT|Margin Scheme inc\\. VAT)\\\
         )',segment,re.I)\n        if m and not re.search(r'From:\\s*$',segment[:m.start()]):\n\
         \            unit=num(m[1]); factor=1.2 if m[2].lower()=='ex. vat' else 1;\
         \ unit=round(unit*factor,2); vat=True\n            tiers=[(1,unit)]+[(int(q),round(num(v)*factor,2))\
-        \ for q,v in re.findall(r'(?m)^(\\d+)\\s*(?:-\\s*\\d+|\\+)\\s*\\t\xA3[\\d,.]+\\\
+        \ for q,v in re.findall(r'(?m)^(\\d+)\\s*(?:-\\s*\\d+|\\+)\\s*\\t£[\\d,.]+\\\
         t'+PRICE,segment)]\n        m=re.search(r'(\\d+) in stock',segment); stock='in_stock'\
         \ if m and int(m[1])>0 else 'unknown'; out['stock_count']=int(m[1]) if m else\
         \ None\n        if unit and unit>20 and 'Free UK Delivery if you spend over\
-        \ \xA320' in head:out['delivery']=0\n    out.update(unit_price=unit,vat_verified=vat,stock=stock,tiers=tiers,spots=spot,status='observed'\
+        \ £20' in head:out['delivery']=0\n    out.update(unit_price=unit,vat_verified=vat,stock=stock,tiers=tiers,spots=spot,status='observed'\
         \ if unit and vat and stock=='in_stock' and out['condition']!='unknown' else\
         \ 'unverified')\n    return out\nasync def collect(dealer):\n    from playwright.async_api\
         \ import async_playwright\n    base,seeds=D[dealer]; seeds=seeds[:{'baird':3,'atkinsons':3,'chards':4,'bleyer':6}[dealer]];\
@@ -172,8 +174,11 @@ jobs:
         \ python market.py \"$dealer\" \"market-data/$(date -u +%Y%m%dT%H%M%SZ)-$dealer.json\"\
         \ &\ndone\nwait\n"
     - name: Persist public snapshots
-      run: |-
-        git config user.name github-actions[bot]
+      run: 'git config user.name github-actions[bot]
+
         git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+
         git add market-data/
-        if ! git diff --cached --quiet; then git commit -m "Public bullion observations"; git push; else echo "No snapshots generated"; exit 1; fi
+
+        if ! git diff --cached --quiet; then git commit -m "Public bullion observations";
+        git push; else echo "No snapshots generated"; exit 1; fi'
