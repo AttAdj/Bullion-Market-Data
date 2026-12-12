@@ -1,0 +1,98 @@
+name: Baird targeted evidence test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: Collect product evidence
+        run: |
+          python - <<'PY'
+          import asyncio, json, re
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from urllib.parse import urlparse
+          from playwright.async_api import async_playwright
+          BASE='https://www.bairdmint.com'
+          results=[]
+          async def capture(page,label):
+              r={'label':label,'url':page.url,'observed_at':datetime.now(timezone.utc).isoformat()}
+              r['text']=await page.locator('body').inner_text(timeout=10000)
+              r['json_ld']=await page.locator('script[type="application/ld+json"]').all_text_contents()
+              r['links']=await page.locator('a[href]').evaluate_all("els => els.map(a => ({text:a.innerText.trim(),url:a.href}))")
+              results.append(r)
+              return r
+          async def visit(page,path):
+              response=await page.goto(path if path.startswith('https://') else BASE+path,wait_until='domcontentloaded',timeout=30000)
+              if not response or response.status>=400: raise RuntimeError('HTTP failure')
+              await page.wait_for_timeout(2000)
+              body=await page.locator('body').inner_text()
+              if re.search(r'captcha|verify you are human|access denied',body[:2000],re.I): raise RuntimeError('Access restriction')
+              decline=page.get_by_text('DECLINE ALL',exact=True)
+              if await decline.count() and await decline.first.is_visible(): await decline.first.click(timeout=3000)
+          async def expand(page,pattern):
+              loc=page.get_by_text(re.compile(pattern,re.I))
+              for i in range(min(await loc.count(),12)):
+                  el=loc.nth(i)
+                  if await el.is_visible():
+                      try:
+                          await el.click(timeout=3000)
+                          await page.wait_for_timeout(500)
+                          await capture(page,'expanded: '+pattern)
+                      except Exception as e: results.append({'error':str(e),'label':pattern})
+          async def main():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch()
+                  page=await browser.new_page()
+                  for path,patterns in [('/delivery',['What are your delivery methods and costs']),('/faq',['sell|buy.?back','VAT','delivery']),('/product/1oz-silver-coin-britannia-king-charles-iii-2027-uk',['^VAT','^Delivery']),('/shop/silver',['VAT'])]:
+                      try:
+                          await visit(page,path)
+                          await capture(page,path)
+                          for pattern in patterns: await expand(page,pattern)
+                      except Exception as e: results.append({'label':path,'error':str(e)})
+                  targets=set()
+                  try:
+                      await visit(page,'/shop/gold')
+                      for n in range(1,6):
+                          r=await capture(page,'gold catalogue '+str(n))
+                          for link in r['links']:
+                              u=link['url']; label=link['text']+' '+u
+                              if urlparse(u).hostname=='www.bairdmint.com' and '/product/' in u and 'britannia' in label.lower() and re.search(r'1[/_-]4|quarter|0[.]25|025|25oz',label,re.I): targets.add(u)
+                          if n==5: break
+                          before=r['text']
+                          next_page=page.get_by_text(str(n+1),exact=True)
+                          if not await next_page.count():
+                              results.append({'label':'pagination','error':'Next page control not found','page':n}); break
+                          await next_page.last.click(timeout=5000)
+                          await page.wait_for_timeout(2000)
+                          if await page.locator('body').inner_text()==before:
+                              results.append({'label':'pagination','error':'Page did not change','page':n}); break
+                  except Exception as e: results.append({'label':'catalogue','error':str(e)})
+                  for url in sorted(targets)[:8]:
+                      try:
+                          await visit(page,url); await capture(page,'quarter candidate')
+                      except Exception as e: results.append({'url':url,'error':str(e)})
+                  await browser.close()
+          try:
+              asyncio.run(main())
+          finally:
+              Path('evidence.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
+              print(json.dumps([{k:v for k,v in r.items() if k in ('label','url','error')} for r in results],indent=2))
+          PY
+      - name: Save test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baird-targeted-evidence
+          path: evidence.json
+          retention-days: 7
