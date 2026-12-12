@@ -1,0 +1,115 @@
+name: Baird delivery discovery v2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: Discover delivery evidence
+        run: |
+          python - <<'PY'
+          import asyncio, json, re
+          from pathlib import Path
+          from datetime import datetime, timezone
+          from urllib.parse import urlparse
+          from playwright.async_api import async_playwright
+          BASE = 'https://www.bairdmint.com'
+          PRODUCT = '/product/1oz-silver-coin-britannia-king-charles-iii-2027-uk'
+          results = []
+          async def capture(page, label, quantity=None):
+              body = await page.locator('body').inner_text(timeout=10000)
+              row = dict(label=label, quantity=quantity, url=page.url, text=body,
+                         observed_at=datetime.now(timezone.utc).isoformat())
+              row['delivery_lines'] = [s for s in body.splitlines() if re.search(r'delivery|shipping|postage|subtotal|VAT|order total|free',s,re.I)]
+              row['controls'] = await page.locator('a,button,input,select,[role=button]').evaluate_all("els => els.filter(e=>e.getClientRects().length).map(e=>({tag:e.tagName,text:(e.innerText||'').trim(),label:e.getAttribute('aria-label'),title:e.title,href:e.getAttribute('href'),type:e.type,placeholder:e.placeholder,html:e.outerHTML.slice(0,1500)})).slice(0,250)")
+              results.append(row)
+              return body
+          async def visit(page,path):
+              r=await page.goto(BASE+path,wait_until='domcontentloaded',timeout=30000)
+              if not r or r.status>=400: raise RuntimeError('HTTP failure')
+              await page.wait_for_timeout(1500)
+              decline=page.locator('button').filter(has_text=re.compile(r'^\s*DECLINE ALL\s*$',re.I))
+              for i in range(await decline.count()):
+                  if await decline.nth(i).is_visible():
+                      await decline.nth(i).click(timeout=5000)
+                      break
+          async def add_product(page):
+              loc=page.locator('button[type=submit]').filter(has_text=re.compile(r'^\s*ADD TO CART\s*$',re.I))
+              await loc.first.wait_for(state='visible',timeout=15000)
+              visible=[loc.nth(i) for i in range(await loc.count()) if await loc.nth(i).is_visible()]
+              if len(visible)!=1: raise RuntimeError(f'Expected one visible add button, got {len(visible)}')
+              await visible[0].click(timeout=10000)
+              await page.wait_for_timeout(2500)
+          async def safe_click(page, pattern):
+              for role in ('button','link'):
+                  loc=page.get_by_role(role,name=re.compile(pattern,re.I))
+                  visible=[loc.nth(i) for i in range(await loc.count()) if await loc.nth(i).is_visible()]
+                  if len(visible)==1:
+                      el=visible[0]
+                      href=await el.get_attribute('href')
+                      if href and (urlparse(href).netloc not in ('','www.bairdmint.com','bairdmint.com') or re.search(r'payment|place.order|confirm.order',href,re.I)): continue
+                      await el.click(timeout=5000)
+                      await page.wait_for_timeout(1500)
+                      return True
+              return False
+          async def basket(browser,q):
+              context=await browser.new_context()
+              page=await context.new_page()
+              try:
+                  await visit(page,PRODUCT)
+                  await capture(page,'product',q)
+                  if q!=1:
+                      inputs=page.locator('input[type=number], input[name=quantity]')
+                      visible=[inputs.nth(i) for i in range(await inputs.count()) if await inputs.nth(i).is_visible()]
+                      if len(visible)!=1: raise RuntimeError('Unique quantity input not found')
+                      await visible[0].fill(str(q))
+                      await visible[0].press('Tab')
+                      if await visible[0].input_value()!=str(q): raise RuntimeError('Quantity not accepted')
+                  await add_product(page)
+                  body=await capture(page,'after add',q)
+                  if not await safe_click(page,r'^(view (cart|basket)|shopping (cart|basket)|cart|basket)( \(?[0-9]+\)?)?$'):
+                      results.append(dict(quantity=q,label='basket navigation',status='control not found; inspect evidence'))
+                  body=await capture(page,'basket candidate',q)
+                  if re.search(r'captcha|verify you are human|access denied',body,re.I): raise RuntimeError('Access restriction')
+                  if await safe_click(page,r'^(proceed to checkout|go to checkout|checkout)$'):
+                      await capture(page,'checkout landing — no further actions',q)
+                  else: results.append(dict(quantity=q,label='checkout',status='checkout control not found'))
+              except Exception as e:
+                  results.append(dict(quantity=q,error=str(e)))
+                  try: await capture(page,'failure state',q)
+                  except Exception: pass
+              finally: await context.close()
+          async def main():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch()
+                  context=await browser.new_context()
+                  page=await context.new_page()
+                  try:
+                      await visit(page,'/delivery')
+                      await capture(page,'delivery page')
+                  except Exception as e: results.append(dict(label='delivery page',error=str(e)))
+                  finally: await context.close()
+                  for q in (1,3,6,12,24): await basket(browser,q)
+                  await browser.close()
+          try: asyncio.run(main())
+          finally:
+              Path('delivery-evidence.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
+              print(json.dumps([{k:v for k,v in r.items() if k not in ('text','controls')} for r in results],indent=2))
+          PY
+      - name: Save evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baird-delivery-v2-evidence
+          path: delivery-evidence.json
+          retention-days: 7
