@@ -1,5 +1,8 @@
 name: Independent spot history
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/spot-history.yml']
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
