@@ -1,0 +1,130 @@
+[
+  {
+    "dealer": "chards",
+    "url": "https://www.chards.co.uk/2027-uk-full-gold-sovereign-bullion-coin/22584",
+    "observed_at": "2026-12-12T18:27:27.562555+00:00",
+    "status": "unverified",
+    "tiers": [
+      [
+        1,
+        720.52
+      ],
+      [
+        2,
+        719.84
+      ],
+      [
+        5,
+        719.5
+      ]
+    ],
+    "delivery": null,
+    "stock": "out_of_stock",
+    "vat_verified": true,
+    "title": "2027 Sovereign Gold Bullion Coin",
+    "coin": "sovereign",
+    "margin": false,
+    "condition": "new",
+    "unit_price": 720.52,
+    "spots": {
+      "gold": 2887.59,
+      "silver": 33.92
+    }
+  },
+  {
+    "dealer": "chards",
+    "url": "https://www.chards.co.uk/2027-gold-britannia-quarter-oz-bullion-coin/23409",
+    "observed_at": "2026-12-12T18:27:29.969618+00:00",
+    "status": "observed",
+    "tiers": [
+      [
+        1,
+        779.65
+      ],
+      [
+        2,
+        777.85
+      ],
+      [
+        5,
+        777.13
+      ]
+    ],
+    "delivery": null,
+    "stock": "in_stock",
+    "vat_verified": true,
+    "title": "2027 Britannia 0.25 oz Gold Bullion Coin",
+    "coin": "quarter_britannia",
+    "margin": false,
+    "condition": "new",
+    "unit_price": 779.65,
+    "spots": {
+      "gold": 2887.59,
+      "silver": 33.92
+    }
+  },
+  {
+    "dealer": "chards",
+    "url": "https://www.chards.co.uk/2027-silver-britannia-1-oz-bullion-coin/22594",
+    "observed_at": "2026-12-12T18:27:31.791697+00:00",
+    "status": "observed",
+    "tiers": [
+      [
+        1,
+        45.5
+      ],
+      [
+        2,
+        45.38
+      ],
+      [
+        5,
+        45.2
+      ]
+    ],
+    "delivery": null,
+    "stock": "in_stock",
+    "vat_verified": true,
+    "title": "2027 Britannia 1 oz Silver Bullion Coin",
+    "coin": "silver_britannia",
+    "margin": false,
+    "condition": "new",
+    "unit_price": 45.5,
+    "spots": {
+      "gold": 2887.59,
+      "silver": 33.92
+    }
+  },
+  {
+    "dealer": "chards",
+    "url": "https://www.chards.co.uk/silver-britannia-coin-minty/12651",
+    "observed_at": "2026-12-12T18:27:33.940575+00:00",
+    "status": "observed",
+    "tiers": [
+      [
+        1,
+        43.92
+      ],
+      [
+        5,
+        43.87
+      ],
+      [
+        10,
+        43.82
+      ]
+    ],
+    "delivery": null,
+    "stock": "in_stock",
+    "vat_verified": true,
+    "title": "Silver 1 oz Britannia Coin - Minty",
+    "coin": "silver_britannia",
+    "margin": true,
+    "condition": "pre-owned",
+    "unit_price": 43.92,
+    "spots": {
+      "gold": 2887.59,
+      "silver": 33.92
+    }
+  }
+]

@@ -1,0 +1,138 @@
+[
+  {
+    "dealer": "atkinsons",
+    "url": "https://atkinsonsbullion.com/gold/gold-coins/gold-sovereign-coins/2027-uk-full-sovereign-gold-coin",
+    "observed_at": "2026-12-12T18:27:27.569573+00:00",
+    "status": "unverified",
+    "tiers": [],
+    "delivery": 0,
+    "stock": "out_of_stock",
+    "vat_verified": true,
+    "title": "2027 UK Full Sovereign Gold Coin",
+    "coin": "sovereign",
+    "margin": false,
+    "condition": "new",
+    "unit_price": null,
+    "spots": {}
+  },
+  {
+    "dealer": "atkinsons",
+    "url": "https://atkinsonsbullion.com/gold/gold-coins/1-4oz-gold-coins/2027-uk-britannia-1-4oz-gold-coin",
+    "observed_at": "2026-12-12T18:27:29.336361+00:00",
+    "status": "observed",
+    "tiers": [
+      [
+        1,
+        793.3
+      ],
+      [
+        2,
+        790.53
+      ],
+      [
+        5,
+        787.74
+      ],
+      [
+        10,
+        786.73
+      ],
+      [
+        26,
+        785.76
+      ],
+      [
+        50,
+        785.53
+      ],
+      [
+        100,
+        783.01
+      ],
+      [
+        150,
+        781.1
+      ],
+      [
+        250,
+        780.17
+      ]
+    ],
+    "delivery": 0,
+    "stock": "in_stock",
+    "vat_verified": true,
+    "title": "2027 UK Britannia 40th Anniversary 1/4oz Gold Coin",
+    "coin": "quarter_britannia",
+    "margin": false,
+    "condition": "new",
+    "unit_price": 793.3,
+    "spots": {
+      "gold": 2888.11,
+      "silver": 34.0
+    }
+  },
+  {
+    "dealer": "atkinsons",
+    "url": "https://atkinsonsbullion.com/silver/silver-coins/1oz-silver-coins/2027-uk-britannia-1oz-silver-coin",
+    "observed_at": "2026-12-12T18:27:30.796571+00:00",
+    "status": "observed",
+    "tiers": [
+      [
+        1,
+        48.48
+      ],
+      [
+        5,
+        47.81
+      ],
+      [
+        10,
+        47.08
+      ],
+      [
+        26,
+        46.43
+      ],
+      [
+        50,
+        46.13
+      ],
+      [
+        100,
+        46.01
+      ],
+      [
+        150,
+        45.95
+      ],
+      [
+        250,
+        45.37
+      ],
+      [
+        501,
+        43.92
+      ],
+      [
+        1000,
+        43.33
+      ],
+      [
+        2500,
+        43.27
+      ]
+    ],
+    "delivery": 0,
+    "stock": "in_stock",
+    "vat_verified": true,
+    "title": "2027 UK Britannia 30th Anniversary 1oz Silver Coin",
+    "coin": "silver_britannia",
+    "margin": false,
+    "condition": "new",
+    "unit_price": 48.48,
+    "spots": {
+      "gold": 2888.11,
+      "silver": 34.0
+    }
+  }
+]

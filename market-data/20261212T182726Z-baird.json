@@ -1,0 +1,107 @@
+[
+  {
+    "dealer": "baird",
+    "url": "https://www.bairdmint.com/product/sovereign-coin-kciii-2027-uk",
+    "observed_at": "2026-12-12T18:27:27.596433+00:00",
+    "status": "observed",
+    "tiers": [
+      [
+        1,
+        715.66
+      ],
+      [
+        11,
+        712.51
+      ],
+      [
+        26,
+        711.22
+      ],
+      [
+        51,
+        711.01
+      ],
+      [
+        101,
+        710.33
+      ]
+    ],
+    "delivery": null,
+    "stock": "in_stock",
+    "vat_verified": true,
+    "title": "Sovereign Coin KCIII 2027 UK",
+    "coin": "sovereign",
+    "margin": false,
+    "condition": "new",
+    "unit_price": 715.66,
+    "spots": {
+      "gold": 2902.3,
+      "silver": 34.33
+    }
+  },
+  {
+    "dealer": "baird",
+    "url": "https://www.bairdmint.com/product/14oz-gold-coin-britannia-king-charles-iii-2027-uk",
+    "observed_at": "2026-12-12T18:27:31.405230+00:00",
+    "status": "observed",
+    "tiers": [
+      [
+        1,
+        783.62
+      ]
+    ],
+    "delivery": null,
+    "stock": "in_stock",
+    "vat_verified": true,
+    "title": "1/4oz Gold Coin Britannia King Charles III 2027 UK",
+    "coin": "quarter_britannia",
+    "margin": false,
+    "condition": "new",
+    "unit_price": 783.62,
+    "spots": {
+      "gold": 2902.3,
+      "silver": 34.33
+    }
+  },
+  {
+    "dealer": "baird",
+    "url": "https://www.bairdmint.com/product/1oz-silver-coin-britannia-king-charles-iii-2027-uk",
+    "observed_at": "2026-12-12T18:27:34.277645+00:00",
+    "status": "unverified",
+    "tiers": [
+      [
+        1,
+        36.65
+      ],
+      [
+        26,
+        36.56
+      ],
+      [
+        51,
+        36.48
+      ],
+      [
+        101,
+        36.39
+      ],
+      [
+        251,
+        36.36
+      ]
+    ],
+    "delivery": null,
+    "stock": "in_stock",
+    "vat_verified": false,
+    "title": "1oz Silver Coin Britannia King Charles III 2027 UK",
+    "coin": "silver_britannia",
+    "margin": false,
+    "condition": "new",
+    "indicative_vat_price": 43.98,
+    "unit_price": 36.65,
+    "spots": {
+      "gold": 2902.3,
+      "silver": 34.33
+    }
+  }
+]
