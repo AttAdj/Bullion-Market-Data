@@ -1,0 +1,30 @@
+name: Public market integration checks
+on:
+  push:
+    branches: [dev/rc-public-checks]
+permissions:
+  contents: read
+jobs:
+  public:
+    if: github.repository == 'AttAdj/Bullion-Market-Data' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.14'
+      - name: Install pinned time zone database
+        shell: bash
+        run: |
+          echo 'tzdata==2026.6 --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec' > zones.txt
+          python -m pip install --only-binary=:all: --require-hashes -r zones.txt
+      - name: Test public collection and validation without network access to dealers
+        working-directory: desktop
+        run: python -X utf8 -m unittest -v test_public test_collector
