@@ -10,10 +10,10 @@ def num(s):return float(s.replace(',',''))
 def prices(s):return [num(x) for x in re.findall(PRICE,s)]
 def item_tiers(table, silver):
     """Read one labelled unit column only. Never infer from the position of a total."""
-    lines=[[x.strip() for x in line.strip().split('\t')] for line in table.splitlines() if line.strip()]
+    lines=[[x.strip() for x in line.split('\t')] for line in table.splitlines() if line.strip()]
     for i,fields in enumerate(lines):
         labels=[re.sub(r'[^a-z0-9]+',' ',x.lower()).strip() for x in fields]
-        qty=[n for n,v in enumerate(labels) if v in ('qty','quantity','qty coins')]
+        qty=[n for n,v in enumerate(labels) if v in ('qty','quantity','qty coins','quantity coins')]
         units=[n for n,v in enumerate(labels) if re.fullmatch(r'(each|per item|unit price|price each|price per coin|per coin)( (inc|incl|including) vat)?',v)]
         inclusive=[n for n in units if 'vat' in labels[n]]
         if inclusive or silver:
@@ -84,10 +84,18 @@ async def collect(dealer):
                 try:
                     resp=await page.goto(url,wait_until='domcontentloaded',timeout=12000); r['http_status']=resp.status if resp else None
                     if r['http_status']!=200:raise RuntimeError('HTTP '+str(r['http_status']))
-                    await page.wait_for_timeout(1000); r['text']=await page.locator('body').inner_text(timeout=5000); r['headings']=await page.locator('h1,h2').all_inner_texts(); r['tables']=await page.locator('table').all_inner_texts()
+                    await page.wait_for_timeout(1000); r['text']=await page.locator('body').inner_text(timeout=5000); r['headings']=await page.locator('h1,h2').all_inner_texts(); r['tables']=await page.locator('table').evaluate_all(r"""tables => tables.map(t => Array.from(t.rows, row => Array.from(row.cells, c => c.innerText.replace(/\s+/g,' ').trim()).join('\t')).join('\n'))""")
+                    for table in r['tables']:
+                        if re.search(r'quantity|per item|each',table,re.I):
+                            labels=[re.sub('[^a-z ]',' ',v.lower())[:90] for v in table.splitlines()[:2]]
+                            print('Public price columns',dealer,labels,file=sys.stderr)
                     if re.search('verify you are human|access denied|just a moment|captcha',r['text'][:1000],re.I):raise RuntimeError('access restriction')
                 except Exception as e:r['error']=str(e)
                 row=parse(dealer,r)
+                if row.get('condition')=='new':
+                    text=r.get('text','')
+                    matches=re.findall(r'(?im)^(?:we buy|buyback price|sell to us)\s*(?:per coin|each)\s*:?\s*'+PRICE+r'[ \t]*$',text)
+                    print('Explicit single coin bid labels',dealer,len(matches),file=sys.stderr)
                 row.pop('title',None)
                 if row.get('coin'):
                     row['title']=' '.join(r['headings'][0].split())[:250]
