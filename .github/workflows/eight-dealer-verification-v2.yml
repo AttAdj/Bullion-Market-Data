@@ -1,0 +1,121 @@
+name: Eight dealer targeted verification v2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        dealer: [baird, atkinsons, chards, tavex, sharps-pixley, bleyer, bullionbypost, royal-mint]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: Discover public evidence
+        env:
+          DEALER: ${{ matrix.dealer }}
+        run: |
+          python -u - <<'PY'
+          import asyncio, json, os, re
+          from pathlib import Path
+          from datetime import datetime, timezone
+          from urllib.parse import urlparse, urljoin
+          from playwright.async_api import async_playwright
+          D={
+          'baird':('https://www.bairdmint.com',['/product/sovereign-coin-kciii-2027-uk','/product/14oz-gold-coin-britannia-king-charles-iii-2027-uk','/product/1oz-silver-coin-britannia-king-charles-iii-2027-uk','/delivery','/faq']),
+          'atkinsons':('https://atkinsonsbullion.com',['/gold/gold-coins/gold-sovereign-coins/2027-uk-full-sovereign-gold-coin', '/gold/gold-coins/1-4oz-gold-coins/2027-uk-britannia-1-4oz-gold-coin', '/silver/silver-coins/1oz-silver-coins/2027-uk-britannia-1oz-silver-coin', '/pre-owned-vat-free-silver-coins', '/sell-to-us', '/delivery-information']),
+          'chards':('https://www.chards.co.uk',['/2027-uk-full-gold-sovereign-bullion-coin/22584', '/2027-gold-britannia-quarter-oz-bullion-coin/23409', '/2027-silver-britannia-1-oz-bullion-coin/22594', '/silver-britannia-coin-minty/12651', '/products/vat-free-silver-coins-and-bars', '/sellgoldandsilver', '/info/delivery-and-collections']),
+           'tavex':('https://tavexbullion.co.uk',[]),
+           'sharps-pixley':('https://www.sharpspixley.com',[]),
+           'bleyer':('https://www.bleyerbullion.co.uk',[]),
+           'bullionbypost':('https://www.bullionbypost.co.uk',[]),
+           'royal-mint':('https://www.royalmint.com',['/sovereign/bullion/', '/britannia/bullion/', '/invest/sell-your-precious-metals/', '/invest/discover/invest-in-gold/value-added-tax-on-investments/', '/help/delivery-and-returns/delivery-charges/'])}
+          dealer=os.environ['DEALER']; base,seeds=D[dealer]; records=[]; seen=set(); candidates={}; out=Path('evidence'); out.mkdir(exist_ok=True)
+          def save():
+              (out/(dealer+'.json')).write_text(json.dumps({'dealer':dealer,'records':records,'candidate_urls':candidates},indent=2),encoding='utf-8')
+          def classify(s):
+              s=s.lower().replace('¼','1/4')
+              if re.search(r'half|double|quarter|five|1/2|1/4|2oz|10oz',s) and 'sovereign' in s: return None
+              if 'sovereign' in s and not re.search(r'proof|tube|box|set|historic|pre-owned',s): return 'sovereign'
+              if 'britannia' in s and 'gold' in s and 'silver' not in s and re.search(r'quarter|1[/_-]?4(?:oz| ounce)|0[.]25|025',s): return 'quarter_gold'
+              if 'britannia' in s and 'silver' in s and re.search(r'1[ -]?oz|one ounce|1 ounce',s): return 'silver'
+              if ('margin' in s or 'vat-free' in s or 'vat free' in s) and 'silver' in s: return 'margin_silver'
+              if re.search(r'delivery|shipping|postage|vat|buy.?back|sell (your|gold|silver)',s): return 'policy'
+              return None
+          def same(u):
+              return (urlparse(u).hostname or '').removeprefix('www.')==(urlparse(base).hostname or '').removeprefix('www.')
+          async def visit(page,url):
+              if url in seen: return
+              seen.add(url); r={'requested_url':url,'observed_at':datetime.now(timezone.utc).isoformat()}; records.append(r); print(dealer,url,flush=True)
+              try:
+                  response=await page.goto(url,wait_until='domcontentloaded',timeout=12000)
+                  r.update(url=page.url,http_status=response.status if response else None)
+                  if not same(page.url): raise RuntimeError('Redirect outside configured dealer domain')
+                  await page.wait_for_timeout(1000)
+                  r['title']=await page.title(); r['text']=(await page.locator('body').inner_text(timeout=5000))[:100000]
+                  if (response and response.status>=400) or re.search(r'verify you are human|access denied|just a moment|captcha',r['text'][:1000],re.I): raise RuntimeError('HTTP error or access restriction')
+                  r['json_ld']=await page.locator('script[type="application/ld+json"]').all_text_contents()
+                  r['links']=await page.locator('a[href]').evaluate_all('els => els.map(a => ({text:a.innerText.trim(),url:a.href})).slice(0,1500)')
+                  r['tables']=await page.locator('table').all_inner_texts()
+                  r['tax_price_evidence']=[line.strip() for line in r['text'].splitlines() if re.search(r'VAT|margin scheme|£|buy.?back|in stock|out of stock',line,re.I)][:250]
+                  r['headings']=await page.locator('h1,h2').all_inner_texts()
+                  for a in r['links']:
+                      u=a['url'].split('#')[0]; s=a['text']+' '+urlparse(u).path
+                      if not same(u) or not u.startswith('https://') or u in seen or re.search(r'login|register|checkout|basket|cart|authentication',urlparse(u).path,re.I): continue
+                      k=classify(s)
+                      if not k and re.search(r'gold coins|silver coins|gold bullion|silver bullion|britannias|sovereigns|/gold/|/silver/',s,re.I): k='catalogue'
+                      if k:
+                          group=candidates.setdefault(k,[])
+                          if u not in group: group.append(u)
+              except Exception as e: r['error']=str(e); print('ERROR',str(e),flush=True)
+              finally: save()
+          async def main():
+              async with async_playwright() as p:
+                  browser=await p.chromium.launch(); page=await browser.new_page(locale='en-GB')
+                  try:
+                      await visit(page,base)
+                      if records[-1].get('http_status') in (401,403,429):
+                          records.append({'stage':'access','status':'restricted','note':'No bypass attempted; local permitted access or dealer feed required'}); save(); return
+                      for x in seeds: await visit(page,urljoin(base,x))
+                      for k in ['catalogue','sovereign','quarter_gold','silver','margin_silver','policy']:
+                          for u in [u for u in candidates.get(k,[]) if u not in seen][: (4 if k=='catalogue' else 3)]: await visit(page,u)
+                      for k in ['sovereign','quarter_gold','silver','margin_silver']:
+                          for u in sorted([u for u in candidates.get(k,[]) if u not in seen],key=lambda u: (not bool(re.search(r'2027|2026',u)),bool(re.search(r'category|proof|tube|box|stories|guides',u)), -len(u)))[:3]: await visit(page,u)
+                  finally: await browser.close()
+          try:
+              asyncio.run(asyncio.wait_for(main(),timeout=150))
+          except Exception as e:
+              records.append({'error':repr(e),'stage':'collection'}); print(repr(e),flush=True)
+          finally: save()
+          PY
+      - name: Save dealer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dealer-${{ matrix.dealer }}
+          path: evidence/
+          retention-days: 7
+  combine:
+    if: always()
+    needs: collect
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dealer-*
+          path: combined
+          merge-multiple: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eight-dealer-v2-evidence
+          path: combined/
+          retention-days: 7
