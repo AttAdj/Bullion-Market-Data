@@ -1,184 +1,49 @@
 name: Bullion structured collector
-'on':
-  workflow_dispatch: {}
+on:
   schedule:
-  - cron: 17 * * * *
+    - cron: '17 * * * *'
+  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: bullion-public
   cancel-in-progress: false
 jobs:
-  collect:
+  read:
+    if: github.repository == 'AttAdj/Bullion-Market-Data' && github.ref == 'refs/heads/main' && github.event.repository.private == false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 9
+    outputs:
+      batch: ${{ steps.quotes.outputs.data }}
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
-      with:
-        python-version: '3.12'
-    - run: 'pip install playwright
-
-        playwright install --with-deps chromium'
-    - name: Collect public snapshots
-      run: "cat > targets.py <<'PYFILE'\nBLEYER=['https://www.bleyerbullion.co.uk/shop/gold/gold-coins/uk-gold-coins/gold-britannia-coins/2027-gold-britannia-1-4oz-coin/',\
-        \ 'https://www.bleyerbullion.co.uk/shop/silver/silver-coins/uk-silver-coins/silver-britannia-coins/2027-silver-britannia-1oz-coin/',\
-        \ 'https://www.bleyerbullion.co.uk/shop/silver/silver-coins/uk-silver-coins/silver-britannia-coins/1oz-silver-britannia-coin-mixed-years/',\
-        \ 'https://www.bleyerbullion.co.uk/shop/silver/1oz-mixed-year-silver-britannia-coin-1997-2012/',\
-        \ 'https://www.bleyerbullion.co.uk/shop/silver/silver-coins/uk-silver-coins/silver-britannia-coins/1oz-silver-britannia-coin-2013-2024/',\
-        \ 'https://www.bleyerbullion.co.uk/shop/gold/gold-coins/uk-gold-coins/gold-sovereigns/full-uk-gold-sovereign-2010-2022/']\n\
-        D={\n'baird':('https://www.bairdmint.com',['/product/sovereign-coin-kciii-2027-uk','/product/14oz-gold-coin-britannia-king-charles-iii-2027-uk','/product/1oz-silver-coin-britannia-king-charles-iii-2027-uk','/delivery','/faq']),\n\
-        'atkinsons':('https://atkinsonsbullion.com',['/gold/gold-coins/gold-sovereign-coins/2027-uk-full-sovereign-gold-coin',\
-        \ '/gold/gold-coins/1-4oz-gold-coins/2027-uk-britannia-1-4oz-gold-coin', '/silver/silver-coins/1oz-silver-coins/2027-uk-britannia-1oz-silver-coin',\
-        \ '/gold/gold-coins/2027-uk-sovereign-gold-coins', '/pre-owned-vat-free-silver-coins',\
-        \ '/sell-to-us', '/delivery-information']),\n'chards':('https://www.chards.co.uk',['/2027-uk-full-gold-sovereign-bullion-coin/22584',\
-        \ '/2027-gold-britannia-quarter-oz-bullion-coin/23409', '/2027-silver-britannia-1-oz-bullion-coin/22594',\
-        \ '/silver-britannia-coin-minty/12651', '/category/buy-coins/a/bullion/gold/sovereign/d/2027',\
-        \ '/products/vat-free-silver-coins-and-bars', '/sellgoldandsilver', '/info/delivery-and-collections']),\n\
-        \ 'tavex':('https://tavexbullion.co.uk',[]),\n 'sharps-pixley':('https://www.sharpspixley.com',[]),\n\
-        \ 'bleyer':('https://www.bleyerbullion.co.uk',BLEYER),\n 'bullionbypost':('https://www.bullionbypost.co.uk',[]),\n\
-        \ 'royal-mint':('https://www.royalmint.com',['/sovereign/bullion/', '/britannia/bullion/',\
-        \ '/invest/sell-your-precious-metals/', '/invest/discover/invest-in-gold/value-added-tax-on-investments/',\
-        \ '/help/delivery-and-returns/delivery-charges/'])}\n\nPYFILE\ncat > market.py\
-        \ <<'PYFILE'\n\"\"\"Public observations only. Unknown tax/delivery never treated\
-        \ as zero.\"\"\"\nimport re,json,asyncio,sys,html,statistics\nfrom pathlib\
-        \ import Path\nfrom datetime import datetime,timezone,timedelta\nfrom urllib.parse\
-        \ import urljoin,urlparse\nfrom targets import D\nfrom collector import FINE,OZ\n\
-        PRICE=r'£\\s*([\\d,]+\\.\\d{2})'\ndef num(s):return float(s.replace(',',''))\n\
-        def prices(s):return [num(x) for x in re.findall(PRICE,s)]\ndef parse(dealer,r):\n\
-        \    url=r.get('requested_url',''); text=r.get('text',''); stamp=r.get('observed_at');\
-        \ out=dict(dealer=dealer,url=url,observed_at=stamp,status='unverified',tiers=[],delivery=None,stock='unknown',vat_verified=False)\n\
-        \    if r.get('error') or r.get('http_status')!=200:return dict(out,status='failed')\n\
-        \    title=(r.get('headings') or [''])[0]; out['title']=title\n    s=title.lower();\
-        \ coin='sovereign' if 'sovereign' in s and not re.search('half|quarter|double',s)\
-        \ else 'quarter_britannia' if 'britannia' in s and 'gold' in s and re.search(r'1/4|quarter|¼|0\\\
-        .25',s) else 'silver_britannia' if 'britannia' in s and 'silver' in s and\
-        \ re.search(r'1\\s*oz|1 ounce',s) else None\n    if not coin or re.search('proof|tube|box|set',s):return\
-        \ out\n    out['coin']=coin; out['margin']='margin scheme' in s or 'minty'\
-        \ in s; out['condition']='pre-owned' if out['margin'] or '2010-2022' in s\
-        \ else 'new' if '2027' in s else 'unknown'\n    head=text.split('Related Products')[0].split('Related\
-        \ products')[0]; stock=None; unit=None; vat=False; tiers=[]; spot={}\n   \
-        \ for metal in ('gold','silver'):\n        m=re.search(r'(?im)^'+metal+r'(?:\\\
-        s*\\(t oz\\):|\\s*Price)?\\s*\\n?\\s*'+PRICE, text)\n        if m:spot[metal]=num(m[1])\n\
-        \    if dealer=='baird':\n        m=re.search(r'TOTAL PRICE\\s*'+PRICE,head);\
-        \ unit=num(m[1]) if m else None; stock='in_stock' if re.search(r'\\nIn stock\\\
-        n',head) else 'unknown'; vat=coin!='silver_britannia'; tiers=[(int(q),num(v))\
-        \ for q,v in re.findall(r'(?m)^(\\d+)\\+\\s*\\n'+PRICE,head)]\n        if\
-        \ not vat and unit:out['indicative_vat_price']=round(unit*1.2,2)\n    elif\
-        \ dealer in ('atkinsons','chards'):\n        table=''\n        for table in\
-        \ r.get('tables',[]):\n            if 'QUANTITY' not in table.upper() or not\
-        \ re.search('PER ITEM|Each',table,re.I):continue\n            for line in\
-        \ table.splitlines():\n                m=re.match(r'\\s*(\\d+)\\s*(?:\\+|\
-        \ - \\d+)?\\t',line); pp=prices(line)\n                if m and pp:tiers.append((int(m[1]),pp[-2]\
-        \ if dealer=='atkinsons' else pp[-1]))\n            if tiers:break\n     \
-        \   unit=next((v for q,v in tiers if q==1),None)\n        if dealer=='atkinsons':stock='out_of_stock'\
-        \ if 'Notify Me When Available' in head else 'in_stock' if 'Add To Basket'\
-        \ in head else 'unknown'; vat=('Each (Inc Vat)' in table if coin=='silver_britannia'\
-        \ else 'VAT Free' in head); out['delivery']=0 if 'Free fully insured delivery\
-        \ on all UK orders' in head else None\n        else:stock='out_of_stock' if\
-        \ re.search(r'(?im)^OUT OF STOCK$',head) else 'in_stock' if re.search(r'(?im)^IN\
-        \ STOCK$',head) and 'ADD TO BASKET' in head else 'unknown'; vat=coin!='silver_britannia'\
-        \ or 'PER ITEM INC VAT' in table or (out['margin'] and '(Special Scheme)'\
-        \ in head)\n    elif dealer=='bleyer':\n        segment=head.split(title,1)[-1];\
-        \ m=re.search(PRICE+r'\\s*\\((VAT Exempt|ex\\. VAT|Margin Scheme inc\\. VAT)\\\
-        )',segment,re.I)\n        if m and not re.search(r'From:\\s*$',segment[:m.start()]):\n\
-        \            unit=num(m[1]); factor=1.2 if m[2].lower()=='ex. vat' else 1;\
-        \ unit=round(unit*factor,2); vat=True\n            tiers=[(1,unit)]+[(int(q),round(num(v)*factor,2))\
-        \ for q,v in re.findall(r'(?m)^(\\d+)\\s*(?:-\\s*\\d+|\\+)\\s*\\t£[\\d,.]+\\\
-        t'+PRICE,segment)]\n        m=re.search(r'(\\d+) in stock',segment); stock='in_stock'\
-        \ if m and int(m[1])>0 else 'unknown'; out['stock_count']=int(m[1]) if m else\
-        \ None\n        if unit and unit>20 and 'Free UK Delivery if you spend over\
-        \ £20' in head:out['delivery']=0\n    out.update(unit_price=unit,vat_verified=vat,stock=stock,tiers=tiers,spots=spot,status='observed'\
-        \ if unit and vat and stock=='in_stock' and out['condition']!='unknown' else\
-        \ 'unverified')\n    return out\nasync def collect(dealer):\n    from playwright.async_api\
-        \ import async_playwright\n    base,seeds=D[dealer]; seeds=seeds[:{'baird':3,'atkinsons':3,'chards':4,'bleyer':6}[dealer]];\
-        \ rows=[]\n    async with async_playwright() as p:\n        browser=await\
-        \ p.chromium.launch(); page=await browser.new_page(locale='en-GB')\n     \
-        \   async def guard(route):\n            req=route.request; u=urlparse(req.url)\n\
-        \            if req.method not in ('GET','HEAD','OPTIONS') or (req.is_navigation_request()\
-        \ and (u.hostname!=urlparse(base).hostname or u.query)):await route.abort()\n\
-        \            else:await route.continue_()\n        await page.route('**/*',guard)\n\
-        \        try:\n            for seed in seeds:\n                url=urljoin(base,seed);\
-        \ r=dict(requested_url=url,observed_at=datetime.now(timezone.utc).isoformat());\
-        \ print(dealer,url,flush=True)\n                try:\n                   \
-        \ resp=await page.goto(url,wait_until='domcontentloaded',timeout=12000); r['http_status']=resp.status\
-        \ if resp else None\n                    if r['http_status']!=200:raise RuntimeError('HTTP\
-        \ '+str(r['http_status']))\n                    await page.wait_for_timeout(1000);\
-        \ r['text']=await page.locator('body').inner_text(timeout=5000); r['headings']=await\
-        \ page.locator('h1,h2').all_inner_texts(); r['tables']=await page.locator('table').all_inner_texts()\n\
-        \                    if re.search('verify you are human|access denied|just\
-        \ a moment',r['text'][:1000],re.I):raise RuntimeError('access restriction')\n\
-        \                except Exception as e:r['error']=str(e)\n               \
-        \ rows.append(parse(dealer,r));\n                if r.get('error'):break\n\
-        \        finally:await browser.close()\n    return rows\nif __name__=='__main__':\n\
-        \    dealer=sys.argv[1]; dest=Path(sys.argv[2]); dest.parent.mkdir(parents=True,exist_ok=True);\
-        \ dest.write_text(json.dumps(asyncio.run(asyncio.wait_for(collect(dealer),150)),indent=2))\n\
-        \nPYFILE\ncat > collector.py <<'PYFILE'\n\"\"\"Evidence-first collector prototype.\
-        \ Candidates are NOT verified offers.\"\"\"\nimport argparse, asyncio, json,\
-        \ re\nfrom datetime import datetime, timezone\nfrom pathlib import Path\n\
-        from urllib.parse import urlparse\n\nDEALERS = {\n 'Baird': 'https://www.bairdmint.com/',\
-        \ 'Atkinsons':'https://atkinsonsbullion.com/',\n 'Chards':'https://www.chards.co.uk/',\
-        \ 'Tavex':'https://tavexbullion.co.uk/gold-silver-pricelist/',\n 'Sharps Pixley':'https://www.sharpspixley.com/',\
-        \ 'Bleyer':'https://www.bleyerbullion.co.uk/',\n 'BullionByPost':'https://www.bullionbypost.co.uk/',\
-        \ 'Royal Mint':'https://www.royalmint.com/invest/' }\nHISTORY = {'gold':'https://www.exchangerates.org.uk/commodities/XAU-GBP-history.html','silver':'https://www.exchangerates.org.uk/commodities/XAG-GBP-history.html'}\n\
-        OZ=31.1034768\nFINE={'sovereign':7.3218,'quarter_britannia':OZ/4,'silver_britannia':OZ}\n\
-        \ndef evaluate(r):\n    required=('dealer','url','coin','quantity','unit_price','delivery','spot_gbp_oz','evidence','observed_at')\n\
-        \    missing=[k for k in required if r.get(k) is None or r.get(k)=='']\n \
-        \   if missing: return {'status':'INSUFFICIENT DATA','missing':missing}\n\
-        \    if not all(r.get(k) is True for k in ('fresh_verified','vat_included','quantity_verified','condition_verified'))\
-        \ or r.get('stock')!='in_stock':\n        return {'status':'UNVERIFIED'}\n\
-        \    q,p,d,s=(r[k] for k in ('quantity','unit_price','delivery','spot_gbp_oz'))\n\
-        \    if not isinstance(q,int) or q<1 or p<=0 or d<0 or s<=0: raise ValueError('Invalid\
-        \ price or quantity')\n    grams=q*FINE[r['coin']]; total=q*p+d; melt=grams*s/OZ\n\
-        \    premium=total/melt-1\n    rates=(.25,.30,.35) if r['coin']=='silver_britannia'\
-        \ else (.03,.05,.06)\n    b=r.get('buyback_per_coin') if r.get('buyback_verified')\
-        \ is True else None\n    return {'status':'VERIFIED INPUTS','total':round(total,2),'premium_pct':round(premium*100,3),'fine_grams':grams,'cost_per_gram':round(total/grams,2),'thresholds':[round(melt*(1+x),2)\
-        \ for x in rates], 'deal_band':'excellent' if premium<rates[0] else 'good'\
-        \ if premium<=rates[1] else 'consider waiting' if premium<=rates[2] else 'skip\
-        \ this deal','round_trip_loss_pct':round(100*(1-q*b/total),3) if b and b>0\
-        \ else None,'break_even_growth_pct':round(100*(total/(q*b)-1),3) if b and\
-        \ b>0 else None}\n\nasync def collect_once(browser,name,url):\n    page=await\
-        \ browser.new_page()\n    try:\n        response=await page.goto(url,wait_until='domcontentloaded',timeout=45000)\n\
-        \        if response is None or response.status>=400: raise RuntimeError(f'HTTP\
-        \ {response.status if response else \"unknown\"}')\n        await page.wait_for_timeout(2500)\n\
-        \        body=await page.locator('body').inner_text(timeout=15000)\n     \
-        \   if re.search(r'captcha|verify you are human|access denied',body[:2000],re.I):\
-        \ raise RuntimeError('Possible access restriction; no bypass attempted')\n\
-        \        tables=await page.locator('table').all_inner_texts()\n        structured=await\
-        \ page.locator('script[type=\"application/ld+json\"]').all_text_contents()\n\
-        \        links=await page.locator('a[href]').evaluate_all('(xs)=>xs.map(x=>({text:x.innerText,url:x.href}))')\n\
-        \        links=[x for x in links if re.search(r'sovereign|britannia|delivery|buyback|sell\
-        \ gold|sell silver',x['text'],re.I) and urlparse(x['url']).netloc==urlparse(page.url).netloc]\n\
-        \        return {'source':name,'url':page.url,'observed_at':datetime.now(timezone.utc).isoformat(),'status':'CANDIDATE\
-        \ EVIDENCE ONLY','tables':tables,'json_ld':structured,'text':body,'relevant_links':links[:100]}\n\
-        \    except Exception as e: return {'source':name,'url':url,'status':'FAILED','error':str(e)}\n\
-        \    finally: await page.close()\n\nasync def collect(browser,name,url):\n\
-        \    attempts=[]\n    for i in range(3):\n        result=await collect_once(browser,name,url)\n\
-        \        attempts.append({k:result.get(k) for k in ('url','status','error')})\n\
-        \        if result['status']!='FAILED' or 'access restriction' in result.get('error','')\
-        \ or 'HTTP 403' in result.get('error',''): break\n        if i<2: await asyncio.sleep(2**i)\n\
-        \    result['attempts']=attempts\n    return result\n\nasync def main(output):\n\
-        \    from playwright.async_api import async_playwright\n    async with async_playwright()\
-        \ as p:\n        browser=await p.chromium.launch(headless=True)\n        results=[]\n\
-        \        for name,url in {**DEALERS,**HISTORY}.items():\n            entry=await\
-        \ collect(browser,name,url)\n            results.append(entry)\n         \
-        \   if name in DEALERS:\n                seen={url}\n                for link\
-        \ in entry.get('relevant_links',[]):\n                    if link['url'] in\
-        \ seen: continue\n                    seen.add(link['url'])\n            \
-        \        if len(seen)>9: break\n                    results.append(await collect(browser,name,link['url']))\n\
-        \                    await asyncio.sleep(1)\n        await browser.close()\n\
-        \    Path(output).write_text(json.dumps({'generated_at':datetime.now(timezone.utc).isoformat(),'sources':results},indent=2),encoding='utf-8')\n\
-        \nif __name__=='__main__':\n    parser=argparse.ArgumentParser(); parser.add_argument('--output',default='evidence.json');\
-        \ args=parser.parse_args(); asyncio.run(main(args.output))\n\nPYFILE\nmkdir\
-        \ -p market-data\nfor dealer in baird atkinsons chards; do\n  timeout 160\
-        \ python market.py \"$dealer\" \"market-data/$(date -u +%Y%m%dT%H%M%SZ)-$dealer.json\"\
-        \ &\ndone\nwait\n"
-    - name: Persist public snapshots
-      run: 'git config user.name github-actions[bot]
-
-        git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-
-        git add market-data/
-
-        if ! git diff --cached --quiet; then git commit -m "Public bullion observations";
-        git push; else echo "No snapshots generated"; exit 1; fi'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.66.0
+          "$RUNNER_TEMP/browser/bin/playwright" install chromium
+      - id: quotes
+        run: |
+          "$RUNNER_TEMP/browser/bin/python" -I dealers.py collect >> "$GITHUB_OUTPUT"
+  archive:
+    needs: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+      - name: Validate and archive public dealer snapshots
+        env:
+          BATCH: ${{ needs.read.outputs.batch }}
+        run: |
+          python3 -I dealers.py save > "$RUNNER_TEMP/files"
+          while IFS= read -r file; do git add -- "$file"; done < "$RUNNER_TEMP/files"
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Public dealer observations'
+          git push origin HEAD:main
