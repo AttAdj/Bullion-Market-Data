@@ -3,6 +3,10 @@ on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+  workflow_run:
+    workflows: ['Independent spot history']
+    branches: [main]
+    types: [completed]
 permissions:
   contents: read
 concurrency:
@@ -10,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   read:
-    if: github.repository == 'AttAdj/Bullion-Market-Data' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    if: github.repository == 'AttAdj/Bullion-Market-Data' && github.ref == 'refs/heads/main' && github.event.repository.private == false && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 9
     outputs:
@@ -20,15 +24,21 @@ jobs:
         with:
           persist-credentials: false
           ref: main
-      - run: |
+      - id: check
+        run: |
+          python3 -I access8.py due >> "$GITHUB_OUTPUT"
+      - if: steps.check.outputs.due == 'yes'
+        run: |
           python3 -m venv "$RUNNER_TEMP/browser"
           "$RUNNER_TEMP/browser/bin/pip" install playwright==1.66.0
           "$RUNNER_TEMP/browser/bin/playwright" install chromium
       - id: quotes
+        if: steps.check.outputs.due == 'yes'
         run: |
           "$RUNNER_TEMP/browser/bin/python" -I access8.py collect >> "$GITHUB_OUTPUT"
   archive:
     needs: read
+    if: needs.read.outputs.batch != ''
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
