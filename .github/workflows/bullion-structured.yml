@@ -1,5 +1,8 @@
 name: Bullion structured collector
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/bullion-structured.yml']
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
