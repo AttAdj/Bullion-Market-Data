@@ -18,7 +18,10 @@ URLS={
     "https://atkinsonsbullion.com/gold/gold-coins/gold-sovereign-coins/2027-uk-full-sovereign-gold-coin",
     "https://atkinsonsbullion.com/gold/gold-coins/1-4oz-gold-coins/2027-uk-britannia-1-4oz-gold-coin",
     "https://atkinsonsbullion.com/silver/silver-coins/1oz-silver-coins/2027-uk-britannia-1oz-silver-coin",
-    "https://atkinsonsbullion.com/sell-to-us/bullion-silver-coins"
+    "https://atkinsonsbullion.com/sell-to-us/bullion-silver-coins",
+    "https://atkinsonsbullion.com/sell-to-us/gold/gold-coins/gold-sovereign-coins/pre-owned-full-sovereign-gold-coin-mixed-dates",
+    "https://atkinsonsbullion.com/sell-to-us/gold/gold-coins/1-4oz-gold-coins/pre-owned-uk-britannia-1-4oz-gold-coin-mixed-dates",
+    "https://atkinsonsbullion.com/sell-to-us/silver/silver-coins/1oz-silver-coins/pre-owned-uk-britannia-1oz-silver-coin-mixed-dates-vat-free"
   ],
   "chards": [
     "https://www.chards.co.uk/2027-uk-full-gold-sovereign-bullion-coin/22584",
@@ -109,10 +112,13 @@ def rendered(url,rules):
             req=route.request
             path=urllib.parse.urlsplit(req.url)
             pricing=req.method=='POST' and path.path=='/api/livepricing' and path.netloc=='atkinsonsbullion.com' and not path.query and req.resource_type in ('fetch','xhr')
+            chards=path.netloc=='www.chards.co.uk'
+            price_box=chards and path.path=='/_server-islands/ProductBuyBox'
+            asset=chards and path.path.startswith('/_astro/') and req.resource_type in ('script','stylesheet')
             if ((req.method!='GET' and not pricing) or path.netloc!=urllib.parse.urlsplit(url).netloc or path.scheme!='https'
-                or req.resource_type not in ('script','document','xhr','fetch') or (req.resource_type=='document' and req.url!=url)
-                or not rules.can_fetch(AGENT,req.url) or re.search('basket|cart|checkout|account|register|auth|login|add.to|quantity=|alert|tracking|cookie|analytics',req.url,re.I)
-                or sum(counts.values())>=18 or counts.get(path.path,0)>0 or counts.get('blocked')):
+                or (not asset and not price_box and req.resource_type not in ('script','document','xhr','fetch')) or (req.resource_type=='document' and req.url!=url)
+                or not rules.can_fetch(AGENT,req.url) or path.path.startswith('/eqcg/') or (not asset and re.search('basket|cart|checkout|account|register|auth|login|add.to|quantity=|alert|tracking|cookie|analytics',path.path if price_box else req.url,re.I))
+                or sum(counts.values())>=(135 if chards else 18) or counts.get(path.path,0)>0 or counts.get('blocked')):
                 return route.abort()
             counts[path.path]=1
             try:
@@ -128,17 +134,21 @@ def rendered(url,rules):
         try:
             resp=page.goto(url,wait_until='domcontentloaded',timeout=18000)
             if resp and resp.status==200 and not counts.get('blocked'):
-                page.wait_for_timeout(5000)
+                page.wait_for_timeout(6500 if 'chards.co.uk' in url else 5000)
+                if 'chards.co.uk' in url and not counts.get('blocked'):
+                    more=page.locator('table').filter(has_text='Per Item').get_by_text('See More',exact=True)
+                    if more.count()==1 and more.is_visible():
+                        more.click(timeout=2500)
+                        page.wait_for_timeout(500)
                 if not counts.get('blocked'):
                     return 'ok',page.content(),0
             code=counts.get('blocked',resp.status if resp else 0)
             return ('rate_limit' if code==429 else 'restricted' if code in (401,403,451) else 'missing' if code in (404,410) else 'network'),'',counts.get('wait',0)
         finally:browser.close()
-
 import hashlib,sys,os,base64,math
 from decimal import Decimal
 
-CODES={'baird':'gqs--','atkinsons':'gqs-','chards':'gqsm-','bleyer':'gqsmmm','tavex':'-gqs--','sharps-pixley':'sgq','royal-mint':'sqg-','bullionbypost':'gqs-'}
+CODES={'baird':'gqs--','atkinsons':'gqs----','chards':'gqsm-','bleyer':'gqsmmm','tavex':'-gqs--','sharps-pixley':'sgq','royal-mint':'sqg-','bullionbypost':'gqs-'}
 NAMES={'g':'sovereign','q':'quarter_britannia','s':'silver_britannia','m':'silver_britannia','-':'reference'}
 def plain(raw):
     s=re.sub(r'(?is)<!--.*?-->|<(script|style|noscript|svg)\b.*?</\1>',' ',raw)
@@ -172,6 +182,14 @@ def product(d,i,t):
     s=plain(t)
     r=dict(evidence=hashlib.sha256(t.encode()).hexdigest(),stock='unknown',vat='unknown',tiers=[],basis='none')
     if k=='-':
+        if d=='atkinsons' and 4<=i<=6:
+            expected=['Full Sovereign Gold Coin','UK Britannia 1/4oz Gold Coin (2013 - Present)','UK Britannia 1oz Silver Coin (2013 - Present)'][i-4]
+            check(plain(re.search(r'(?is)<h1\b.*?</h1>',t)[0])=='Sell '+expected+' - Mixed Dates')
+            fields=re.findall(r'(?is)<input\b[^>]*name="txtQuantity"[^>]*>',t)
+            check(len(fields)==1 and all(k+'="1"' in fields[0] for k in ('min','value')))
+            prices=re.findall(r'Quantity - \+ We pay £([\d,]+\.\d\d) Add To Package',s)
+            check(len(prices)==1 and 'js-product-error-alert is-hidden' in t)
+            r.update(basis='mixed_bid',bid=amount(prices[0]),bid_min=1)
         if d=='tavex' and 'There is no VAT payable on gold products in the UK' in s:r['basis']='gold_vat'
         if d=='tavex' and 'Parcels will be charged at £5 each' in s and 'no more than £10,000 each' in s:
             r['basis']='parcel'
@@ -227,6 +245,22 @@ def product(d,i,t):
             if 'Investment gold products are VAT-free, while silver products include VAT' in s:
                 r['vat']='exempt' if k in 'gq' else 'inclusive'
             if k=='m' and 'through the VAT Special Scheme' in s and 'pay VAT only on their profit margin' in s:r['vat']='margin'
+            tables=[table for table in re.findall(r'(?is)<table\b.*?</table>',t) if re.search('Quantity Premium . Per Item',plain(table),re.I)]
+            if len(tables)==1:
+                lines=[plain(line) for line in re.findall('(?is)<tr.*?</tr>',tables[0])]
+                if k=='s':check(lines[0].upper().endswith('PER ITEM EX VAT PER ITEM INC VAT'))
+                for line in lines[1:]:
+                    if line.lower().startswith('see '):continue
+                    match=re.fullmatch(r'(\d+)\+ (?:£[\d,.]+|[\d.]+%) (?:£([\d,]+\.\d\d) )?£([\d,]+\.\d\d)',line)
+                    check(match)
+                    q=int(match[1])
+                    r['tiers'].append([q,amount(match[3])])
+                    if q==1 and match[2] and k=='s':r['net']=amount(match[2])
+                check(r['tiers'] and r['tiers'][0][0]==1)
+                box=s.split('Price and Premium Information Table',1)[-1][:1200]
+                check('£'+format(r['tiers'][0][1],',.2f') in box.split(lines[-1],1)[-1])
+                check(('Notify Me When Available' in box and r['stock']=='out_of_stock') or ('Add to Basket' in box and r['stock']=='in_stock'))
+                r['basis']='chards_each'
     elif d=='baird':
         m=re.search(r'Total price £([\d, ]+\.\s*\d\d) (In stock|Out of stock)',s,re.I)
         check(m)
@@ -275,6 +309,15 @@ def product(d,i,t):
         if m:
             r.update(basis='basket_label',tiers=[[1,amount(m[1])]])
             if m[2]:r.update(net=amount(m[2]),vat='inclusive')
+    elif d=='bullionbypost':
+        tables=[plain(x) for x in re.findall(r'(?is)<table\b.*?</table>',t) if re.search(r'QTY Net Per Unit VAT Per Unit Gross Per Unit',plain(x),re.I)]
+        if len(tables)==1:
+            for q,net,tax,gross in re.findall(r'(\d+)\+ £([\d,]+\.\d\d) £([\d,]+\.\d\d) £([\d,]+\.\d\d)',tables[0]):
+                check(round(amount(net)+amount(tax),2)==amount(gross))
+                r['tiers'].append([int(q),amount(gross)])
+                if q=='1':r.update(net=amount(net),vat='inclusive',basis='each')
+            if 'Stock: In Stock' in s:r['stock']='in_stock'
+            if 'Buy Free Delivery' in s:r['delivery']=0
     elif d=='atkinsons':
         if 'Free fully insured delivery on all UK orders' in s:r['delivery']=0
         if 'Notify Me When Available' in s:r['stock']='out_of_stock'
@@ -349,7 +392,7 @@ def collect_one(d,prev,now):
                     continue
                 time.sleep(pause)
                 try:
-                    status,t,wait=rendered(url,rules) if d=='atkinsons' and i<3 else fetch(url)
+                    status,t,wait=rendered(url,rules) if (d=='atkinsons' and i!=3) or (d=='chards' and i<4) else fetch(url)
                 except Exception:status,t,wait='network','',0
                 row=dict(index=i,status=status,at=int(time.time()))
                 if status=='ok':
@@ -371,7 +414,7 @@ def collect_one(d,prev,now):
     # Keep working products hourly when one listing fails.
     partial=any(r['status']=='ok' for r in rows) and status in ('missing','extraction','redirect','disallowed')
     seconds=backoff(status,max(0,n-1),wait) if not partial else 3600
-    if status=='ok':seconds=3300
+    if status=='ok':seconds=3600
     if status in ('restricted','rate_limit'):seconds=max(seconds,wait)
     if d=='tavex' and any(r.get('basis')=='gold_vat' for r in rows):
         for row in rows:
@@ -402,7 +445,7 @@ def validate_row(row):
     check(row['status'] in STATUSES)
     for key,v in row.items():
         if key=='status':continue
-        if key=='basis':check(v in 'none mint_breaks gold_vat parcel uk_metals from_350 paired schema_offer from_offer total_and_one stock_label year_choices basket_label each'.split())
+        if key=='basis':check(v in 'none chards_each mixed_bid mint_breaks gold_vat parcel uk_metals from_350 paired schema_offer from_offer total_and_one stock_label year_choices basket_label each'.split())
         elif key=='stock':check(v in ['unknown','preorder','in_stock','out_of_stock'])
         elif key=='vat':check(v in ['unknown','conflict','inclusive','exclusive','exempt','margin'])
         elif key=='evidence':check(re.fullmatch('[a-f0-9]{64}',v))
@@ -475,7 +518,11 @@ def save(batch,root):
     print(path.as_posix())
 
 if __name__=='__main__':
-    if sys.argv[1:]==['collect']:
+    if sys.argv[1:]==['due']:
+        state=Path('dealer-evidence/retry.json')
+        prior=json.loads(state.read_bytes()) if state.exists() else {}
+        print('due='+('yes' if any(prior.get(d,{}).get('next',0)<=time.time() for d in URLS) else 'no'))
+    elif sys.argv[1:]==['collect']:
         data=collect(Path('dealer-evidence'))
         print('data='+base64.b64encode(json.dumps(data,allow_nan=False).encode()).decode())
     elif sys.argv[1:]==['save']:
