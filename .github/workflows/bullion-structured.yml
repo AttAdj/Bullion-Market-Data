@@ -19,11 +19,30 @@ jobs:
     timeout-minutes: 9
     outputs:
       batch: ${{ steps.quotes.outputs.data }}
+      spot: ${{ steps.fallback.outputs.data }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
           ref: main
+      - id: fallback
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT"
+          from datetime import datetime,timezone
+          from pathlib import Path
+          import runpy
+          import sys
+          latest=max(Path('market-data').glob('????????T??????Z-spot.json'),default=None)
+          if latest:
+              stamp=datetime.strptime(latest.name,'%Y%m%dT%H%M%SZ-spot.json').replace(tzinfo=timezone.utc)
+              if (datetime.now(timezone.utc)-stamp).total_seconds() < 900:
+                  raise SystemExit(0)
+          sys.argv=['spot.py','collect']
+          runpy.run_path('spot.py',run_name='__main__')
+          PY
       - id: check
         run: |
           python3 -I access8.py due >> "$GITHUB_OUTPUT"
@@ -38,7 +57,7 @@ jobs:
           "$RUNNER_TEMP/browser/bin/python" -I access8.py collect >> "$GITHUB_OUTPUT"
   archive:
     needs: read
-    if: needs.read.outputs.batch != ''
+    if: needs.read.outputs.batch != '' || needs.read.outputs.spot != ''
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -47,14 +66,25 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: main
+      - name: Validate optional overdue spot observation
+        if: needs.read.outputs.spot != ''
+        continue-on-error: true
+        env:
+          BATCH: ${{ needs.read.outputs.spot }}
+        run: |
+          file=$(python3 -I spot.py save)
+          git add -- "$file"
       - name: Validate and archive public dealer snapshots
+        if: needs.read.outputs.batch != ''
         env:
           BATCH: ${{ needs.read.outputs.batch }}
         run: |
           python3 -I access8.py save > "$RUNNER_TEMP/files"
           while IFS= read -r file; do git add -- "$file"; done < "$RUNNER_TEMP/files"
+      - name: Commit validated public observations together
+        run: |
           git diff --cached --quiet && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Public dealer observations'
+          git commit -m 'Public market observations'
           git push origin HEAD:main
