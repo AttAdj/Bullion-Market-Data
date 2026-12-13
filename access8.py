@@ -32,7 +32,8 @@ URLS={
     "https://tavexbullion.co.uk/gold/king-charles-iii-sovereign-great-britain/",
     "https://tavexbullion.co.uk/gold/1-4-oz-british-britannia-gold-coin/",
     "https://tavexbullion.co.uk/silver/1-oz-british-britannia-silver-coin-tavex-uk-london/",
-    "https://tavexbullion.co.uk/delivery/"
+    "https://tavexbullion.co.uk/delivery/",
+    "https://tavexbullion.co.uk/faq/payments-frequently-asked-questions-tavex-faq/"
   ],
   "sharps-pixley": [
     "https://www.sharpspixley.com/buy-bullion/buy-silver/silver-coins/1oz-silver-coins/2027-1oz-silver-britannia-coin-king-charles-iii",
@@ -137,7 +138,7 @@ def rendered(url,rules):
 import hashlib,sys,os,base64,math
 from decimal import Decimal
 
-CODES={'baird':'gqs--','atkinsons':'gqs-','chards':'gqsm-','bleyer':'gqsmmm','tavex':'-gqs-','sharps-pixley':'sgq','royal-mint':'sqg-','bullionbypost':'gqs-'}
+CODES={'baird':'gqs--','atkinsons':'gqs-','chards':'gqsm-','bleyer':'gqsmmm','tavex':'-gqs--','sharps-pixley':'sgq','royal-mint':'sqg-','bullionbypost':'gqs-'}
 NAMES={'g':'sovereign','q':'quarter_britannia','s':'silver_britannia','m':'silver_britannia','-':'reference'}
 def plain(raw):
     s=re.sub(r'(?is)<!--.*?-->|<(script|style|noscript|svg)\b.*?</\1>',' ',raw)
@@ -171,6 +172,7 @@ def product(d,i,t):
     s=plain(t)
     r=dict(evidence=hashlib.sha256(t.encode()).hexdigest(),stock='unknown',vat='unknown',tiers=[],basis='none')
     if k=='-':
+        if d=='tavex' and 'There is no VAT payable on gold products in the UK' in s:r['basis']='gold_vat'
         if d=='tavex' and 'Parcels will be charged at £5 each' in s and 'no more than £10,000 each' in s:
             r['basis']='parcel'
         if d=='royal-mint' and 'Precious Metals Delivery Charge UK Standard UK Standard Under £250.00 £3.99 Free Over £250.00 £9.00 Free' in s:r['basis']='uk_metals'
@@ -223,11 +225,14 @@ def product(d,i,t):
         if m[2]:r['available']=int(m[2])
         if m[3]:
             r.update(basis='year_choices',variants=[[int(y),int(q),amount(a)] for q,y,a in re.findall(r'(\d+) (20\d\d|19\d\d) £ ([\d,.]+)',s.split('Thumbnail Stock Year Total Quantity')[-1][:900])])
+            if r['variants']:
+                r['available']=sum(v[1] for v in r['variants'])
+                r['stock']='in_stock' if r['available'] else 'out_of_stock'
         else:
             r.update(basis='stock_label',tiers=[[1,amount(m[4])]])
             if 'Quantity Discount Price' in s:
                 r['tiers']+=[[int(q),amount(v)] for q,v in re.findall(r'(\d+) (?:- \d+|\+) £ [\d,.]+ £ ([\d,.]+)',s.split('Quantity Discount Price')[1][:440]) if int(q)>1]
-        if r['tiers']:r['breaks']=[[q,100000] for q,v in r['tiers']]
+        if r['tiers']:r['breaks']=[[1,1]]+[[int(a),int(b or 100000)] for a,b in re.findall(r'(\d+) (?:- (\d+)|\+) £',s.split('Quantity Discount Price')[-1][:440])] if 'Quantity Discount Price' in s else [[1,1]]
         if 'Free UK Delivery if you spend over £20' in s:r['free_over']=20
     elif d=='sharps-pixley':
         r['stock']='out_of_stock' if 'Status Out of Stock' in s else 'in_stock' if 'Status Currently in stock' in s else 'unknown'
@@ -335,6 +340,10 @@ def collect_one(d,prev,now):
     seconds=backoff(status,max(0,n-1),wait) if not partial else 3600
     if status=='ok':seconds=3300
     if status in ('restricted','rate_limit'):seconds=max(seconds,wait)
+    if d=='tavex' and any(r.get('basis')=='gold_vat' for r in rows):
+        for row in rows:
+            if row['index'] in (1,2) and row.get('basis')=='paired':
+                row.update(vat='exempt',gross=row['unit'])
     if d=='tavex' and any(r.get('basis')=='parcel' for r in rows):
         for row in rows:
             if row.get('shipping_from')==5:row['parcel']=True
@@ -360,7 +369,7 @@ def validate_row(row):
     check(row['status'] in STATUSES)
     for key,v in row.items():
         if key=='status':continue
-        if key=='basis':check(v in 'none parcel uk_metals from_350 paired schema_offer from_offer total_and_one stock_label year_choices basket_label each'.split())
+        if key=='basis':check(v in 'none gold_vat parcel uk_metals from_350 paired schema_offer from_offer total_and_one stock_label year_choices basket_label each'.split())
         elif key=='stock':check(v in ['unknown','preorder','in_stock','out_of_stock'])
         elif key=='vat':check(v in ['unknown','inclusive','exclusive','exempt','margin'])
         elif key=='evidence':check(re.fullmatch('[a-f0-9]{64}',v))
