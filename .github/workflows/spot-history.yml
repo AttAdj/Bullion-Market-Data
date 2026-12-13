@@ -1,7 +1,10 @@
 name: Independent spot history
 on:
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '7 * * * *'
+    - cron: '22 * * * *'
+    - cron: '37 * * * *'
+    - cron: '52 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,10 +22,25 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: main
       - id: quotes
-        run: python3 -I spot.py collect >> "$GITHUB_OUTPUT"
+        run: |
+          python3 -I - <<'PY' >> "$GITHUB_OUTPUT"
+          from datetime import datetime,timezone
+          from pathlib import Path
+          import runpy
+          import sys
+          latest=max(Path('market-data').glob('????????T??????Z-spot.json'),default=None)
+          if latest:
+              stamp=datetime.strptime(latest.name,'%Y%m%dT%H%M%SZ-spot.json').replace(tzinfo=timezone.utc)
+              if 0 <= (datetime.now(timezone.utc)-stamp).total_seconds() < 780:
+                  raise SystemExit(0)
+          sys.argv=['spot.py','collect']
+          runpy.run_path('spot.py',run_name='__main__')
+          PY
   archive:
     needs: read
+    if: needs.read.outputs.batch != ''
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
