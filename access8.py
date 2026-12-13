@@ -202,6 +202,21 @@ def product(d,i,t):
         if 'Delivery Costs From: £5.00' in s:r['shipping_from']=5
     elif d in ('chards','royal-mint'):
         r.update(basis='schema_offer',offer=amount(o['price']),stock={'InStock':'in_stock','OutOfStock':'out_of_stock','PreOrder':'preorder'}.get(o.get('availability','').split('/')[-1],'unknown'))
+        if d=='royal-mint':
+            raw=html.unescape(t)
+            def array(key):
+                check(raw.count(key)==1)
+                return json.JSONDecoder().raw_decode(raw.split(key,1)[1])[0]
+            prices=array('"pricing":')
+            check(prices==array('"BuyPremiumQuantityBreaks":') and prices[0]['Quantity']==1)
+            for entry in prices:
+                v=entry['PriceString']
+                check(re.fullmatch('£[0-9,]+[.][0-9]{2}',v) and abs(amount(v)-entry['Price'])<=0.00501)
+                r['tiers'].append([entry['Quantity'],amount(v)])
+            check(r['offer']==r['tiers'][-1][1])
+            r['basis']='mint_breaks'
+            if '"showExcludeVat":true' in raw and k=='s':r['vat']='exclusive'
+            if '"showExcludeVat":false' in raw and k in 'gq':r['vat']='inclusive'
         if d=='chards':
             rate=o.get('shippingDetails',{}).get('shippingRate',{})
             if rate.get('currency')=='GBP':r['shipping_quote']=amount(rate['value'])
@@ -218,6 +233,24 @@ def product(d,i,t):
         pairs=[[int(q),amount(v)] for q,v in re.findall(r'(\d+)\+ £([\d,]+\.\d\d)',s[m.end():m.end()+240])]
         check(pairs and pairs[0]==[1,amount(m[1])])
         r.update(basis='total_and_one',tiers=pairs,stock=m[2].lower().replace(' ','_'))
+        p=t.index('{"stockCode"')
+        info=json.JSONDecoder().raw_decode(t[p:])[0]
+        check(info['name']==title and info['isInStock']==(r['stock']=='in_stock'))
+        gbp=[item for item in info['prices'] if item['currency']=='GBP' and str(item['productId'])==info['id']]
+        check(len(gbp)==1)
+        bands=gbp[0]['priceRanges']
+        check([[a['minQty'],a['buyPrice']] for a in bands]==pairs)
+        key=re.escape('"id":"'+info['id']+'","name":"'+title+'"')
+        taxes=set(re.findall(r'"isVATable":(true|false),"fineness":[\d.]+,'+key,t))
+        check(len(taxes)==1)
+        schema=json.loads(re.search(r'(?is)<script[^>]+ld\+json[^>]*>(.*?)</script>',t)[1])
+        o=schema['offers']
+        check(schema['name']==title and o['priceCurrency']=='GBP' and o['url']==url.replace('www.baird','baird'))
+        r.update(purity=round(1000*info['fineness'],4),offer=amount(o['price']),breaks=[[a['minQty'],a['maxQty']] for a in bands])
+        if 0<bands[0]['sellPrice']<pairs[0][1]:r['sell_candidate']=bands[0]['sellPrice']
+        if taxes=={'false'} and r['offer']==pairs[0][1] and k in 'gq':r['vat']='exempt'
+        elif taxes=={'true'} and k=='s' and (Decimal(str(pairs[0][1]))*Decimal('1.20')).quantize(Decimal('0.01'))==Decimal(str(r['offer'])):
+            r.update(vat='conflict',net_candidate=pairs[0][1],gross_candidate=r['offer'])
     elif d=='bleyer':
         m=re.search(re.escape(title)+r' (In stock|Out of stock)(?: \( (\d+) \))? (From: )?£ ([\d,.]+) \((VAT Exempt|ex\. VAT|Margin Scheme inc\. VAT)\)',s)
         check(m)
@@ -369,9 +402,9 @@ def validate_row(row):
     check(row['status'] in STATUSES)
     for key,v in row.items():
         if key=='status':continue
-        if key=='basis':check(v in 'none gold_vat parcel uk_metals from_350 paired schema_offer from_offer total_and_one stock_label year_choices basket_label each'.split())
+        if key=='basis':check(v in 'none mint_breaks gold_vat parcel uk_metals from_350 paired schema_offer from_offer total_and_one stock_label year_choices basket_label each'.split())
         elif key=='stock':check(v in ['unknown','preorder','in_stock','out_of_stock'])
-        elif key=='vat':check(v in ['unknown','inclusive','exclusive','exempt','margin'])
+        elif key=='vat':check(v in ['unknown','conflict','inclusive','exclusive','exempt','margin'])
         elif key=='evidence':check(re.fullmatch('[a-f0-9]{64}',v))
         elif key=='parcel':check(v is True)
         elif key in ('tiers','variants','bid_tiers','breaks'):
@@ -383,7 +416,7 @@ def validate_row(row):
             if key=='tiers':check([x[0] for x in v]==sorted(set(x[0] for x in v)))
         elif key in ('index','at'):check(type(v)==int)
         else:
-            check(key in 'fine_g fine_oz purity shipping_estimate shipping_quote shipping_from available free_over delivery bid bid_min net gross unit spread offer delivered'.split())
+            check(key in 'net_candidate gross_candidate sell_candidate fine_g fine_oz purity shipping_estimate shipping_quote shipping_from available free_over delivery bid bid_min net gross unit spread offer delivered'.split())
             check(type(v) in (int,float) and 0<=v<=10000000)
     if 'unit' in row:check(row['tiers'][0]==[1,row['unit']] and row['unit']>0)
     if 'gross' in row:check(row['gross']==row['unit'] and row['vat'] in ('inclusive','exempt','margin'))
@@ -397,7 +430,6 @@ def legacy(d,row):
     margin=row.get('vat')=='margin'
     stock=row.get('stock','unknown')
     price=row.get('gross')
-    if d=='baird' and k in 'gq':price=row.get('unit')
     verified=bool(price and (k!='m' or margin))
     status='observed' if verified and stock=='in_stock' else 'unverified' if row['status']=='ok' else 'failed'
     return dict(dealer=d,url=URLS[d][i],observed_at=datetime.fromtimestamp(row['at'],timezone.utc).isoformat(),
