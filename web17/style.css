@@ -1,0 +1,14 @@
+*{box-sizing:border-box}body{margin:0;background:#f2f5f4;color:#163a34;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
+header{background:#103e36;color:white}header>div,main{width:min(1200px,94%);margin:auto}header>div,.line,nav{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px}
+strong,h1,#tiles b{font:normal 30px Georgia}strong{color:#ffdf98;padding:16px 0}
+button,input,select{background:white;color:inherit;border:1px solid #cbd9d4;border-radius:7px;font:inherit;padding:8px;max-width:100%;margin:3px 0}
+input{width:92px}button,select,summary{cursor:pointer}button{background:none;border:none;color:white}button.on{background:#ffffff22;color:#ffeab6}
+h1{font-size:34px;margin:24px 0 12px}h2{font:24px Georgia;margin:22px 0 15px}
+small,p,footer{font-size:13px;color:#536a64}small,summary b,#tiles b{display:block}
+#tiles,#best{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+#tiles{grid-template-columns:1fr 1fr 1.4fr}#tiles .box{border-top:3px solid #bf9035}#tiles .box:nth-child(2){border-color:#9babb9}#tiles .box:last-child{border-color:#377e70}
+.box,details{background:white;border:1px solid #dae3de;border-radius:10px;padding:16px;min-width:0}details{margin-bottom:6px;padding:12px}
+summary{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr 1fr;align-items:center;gap:8px}summary:hover,a{color:#00685b}summary div:first-child b:before{content:'+ ';color:#9e7428}details[open] summary div:first-child b:before{content:'- '}
+em{display:inline-block;border-radius:6px;background:#eaf0ee;padding:4px 8px;font:600 13px system-ui}.BUY{background:#d2f5df;color:#166139}.SKIP{background:#ffe4e0;color:#932715}.WAIT{color:#805208;background:#fff0c9}
+footer{padding:26px 0}#plot{margin-top:14px}svg{width:100%;display:block}a{font-weight:600}.line>div{max-width:100%}
+@media(max-width:820px){#best,#tiles,summary{grid-template-columns:repeat(2,minmax(0,1fr))}#tiles .box:last-child,summary div:first-child{grid-column:span 2}header>div{display:block}strong{display:block;padding-bottom:4px}nav{gap:0;padding-bottom:6px}button{font-size:14px}h1{font-size:28px;margin:16px 0 0}.line{margin-bottom:8px}.box{padding:10px}#tiles b{font-size:23px}body{font-size:14px}#best,#tiles{gap:6px}}
