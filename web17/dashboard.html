@@ -1,0 +1,22 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://biquote.io; style-src 'unsafe-inline'; script-src 'sha256-@HASH@'; base-uri 'none'; form-action 'none'">
+<title>Gold &amp; Silver · UK bullion monitor</title><style>@CSS@</style></head>
+<body><header><div><strong>◉ &nbsp; Gold &amp; Silver</strong><nav><button>Market</button><button>History</button><button>Reports</button><button>Collection</button></nav></div></header>
+<main><div class="line"><h1 id="title">Market overview</h1><small id="stamp"></small></div>
+<div id="tiles"></div>
+<section><div class="line"><h2>Best deals</h2><label>Coins <input type="number" id="qty" value="1" min="1" max="100000"></label></div>
+<div id="best"></div>
+<div class="line"><h2>Dealer prices</h2><div>
+<select id="product" aria-label="Product"><option value="">All coins</option></select>
+<select id="filter" aria-label="Comparison"><option>All listings</option><option>Verified prices</option><option>Indicative prices</option><option>Confirmed delivered</option><option>Last known</option></select></div></div>
+<p id="counts"></p><div id="prices"></div></section>
+<section hidden><select id="series" aria-label="Series"><option>Gold · GBP/oz</option><option>Silver · GBP/oz</option></select>
+<select id="metric" aria-label="Dealer metric"><option>Price</option><option>Indicative product premium</option><option>Buyback offer</option></select>
+<select id="period" aria-label="Range"><option>Full history</option><option>24 hours</option><option>7 days</option><option>30 days</option></select>
+<div class="box" id="plot"></div><p>Archive values use dated FX. Gaps indicate missed samples. Dealer series show observed single prices on their original VAT basis.</p></section>
+<section hidden><label>Public snapshot <select id="day"></select></label><div id="report"></div></section>
+<section hidden><div id="health"></div></section>
+<footer>UK time · GBP per troy ounce · <a href="https://biquote.io/">Biquote</a> midpoint when available · <a href="https://github.com/AttAdj/Bullion-Market-Data">Public archive</a> using Gold API and Frankfurter. Check prices with the dealer before acting. No orders are placed.</footer></main>
+<script type="application/json" id="data">@DATA@</script><script>@JS@</script></body></html>
