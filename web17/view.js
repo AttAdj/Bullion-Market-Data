@@ -20,7 +20,7 @@ for(const [d,items] of Object.entries(D.cat))items.forEach(([c,url],i)=>{
 });
 for(const [c,name] of Object.entries(coins))el('product').add(new Option(name,c));
 for(const t of D.reports.slice().reverse())el('day').add(new Option(date(t),t));
-let feed;
+let feed,reason='';
 function pair(a,t){
  const ticks=['XAUUSD','XAGUSD','GBPUSD'].map(s=>{
   const x=a[s],at=Date.parse(x.timestamp)/1000;
@@ -63,6 +63,7 @@ function quote(item,n,t,b){
  if(total>r.free_over)fee=0;
  if(r.parcel&&total<50000&&n<=200)fee=5*Math.ceil(total/10000);
  const delivered=verified&&available&&Number.isFinite(fee)?total+fee:undefined;
+ const estimate=!stale&&unit&&available&&r.vat==='exclusive'&&r.net===r.unit?Math.round(total*120)/100:undefined;
  const melt=c==='g'?b.g*7.3218/31.1034768:c==='q'?b.g/4:b.s;
  const compare=!stale&&t-b.at<=(b.dated?1800:b.live?900:432000)&&verified;
  const premium=compare?(delivered/n/melt-1)*100:NaN, product=compare?(unit/melt-1)*100:NaN;
@@ -71,7 +72,7 @@ function quote(item,n,t,b){
  const spread=d!=='atkinsons'&&!bidOld&&verified&&n===1&&bidrow?.bid_min===1&&Math.abs(bidrow.at-r.at)<=600?unit-bid:undefined;
  const history=d==='bullionbypost'&&!r.unit&&!r.offer&&t>=Date.parse('2026-12-14T21:58:00Z')/1000?indexed[i]:null;
  const status=history?'Historical index':!r.unit&&!r.offer?'Unavailable':stale?'Last known':verified?'Verified':r.vat==='conflict'?'Conflicting prices':!unit&&r.offer?'Starting price':'Advertised';
- return {...item,r,latest,unit,fee,delivered,premium,product,stock,available,verified,stale,bid,bidrow,bidOld,spread,status,history,
+ return {...item,r,latest,unit,fee,delivered,estimate,premium,product,stock,available,verified,stale,bid,bidrow,bidOld,spread,status,history,
  action:signal(c,b.live?premium:NaN)};
 }
 function row(x,n){
@@ -84,10 +85,11 @@ function row(x,n){
  '<div><b>'+gb(bid)+'</b><small>'+(bidOld?'Last ':'' )+(d==='atkinsons'?'mixed-year ':'')+'buyback offer</small></div>'+
  '<div><em class="'+action+'">'+action+'</em><small>VAT '+pretty(r.vat)+'</small></div></summary>'+
  (x.history?'<p>Past single-coin example only. Index checked 14 December 2026. Excluded from comparisons, charts and signals. <a href="https://www.bullionbypost.co.uk/'+x.history[2]+'">Product source</a></p>':'')+
- '<p>Product premium '+pct(product)+' · Net '+gb(r.net)+' · Delivery '+(r.shipping_estimate?'estimated '+gb(r.shipping_estimate):Number.isFinite(fee)?gb(fee):r.shipping_from?'from '+gb(r.shipping_from):'unknown')+
+ '<p>Product premium '+pct(product)+' · Net per coin '+gb(r.vat==='exclusive'?unit:n===1?r.net:undefined)+' · Delivery '+(r.shipping_estimate&&n===1?'estimated '+gb(r.shipping_estimate):Number.isFinite(fee)?gb(fee):r.shipping_from?'from '+gb(r.shipping_from):'unknown')+
  (r.free_over?' · free over '+gb(r.free_over):'')+(r.parcel?' · £5 per £10,000 parcel within limits':'')+'</p>'+
  (r.vat==='conflict'?'<b>'+gb(r.net_candidate)+' advertised vs '+gb(r.gross_candidate)+' metadata. Possible VAT difference. Confirm the payable amount.</b>':'')+
- (r.vat==='exclusive'&&unit?'<b>Before VAT · '+gb(unit*1.2)+' estimated with 20% VAT. Confirm with dealer.</b>':'')+
+ (r.vat==='exclusive'&&unit?'<b>Before VAT · '+gb(unit*1.2)+' each estimated with 20% VAT. Confirm with dealer.</b>':'')+
+ (x.estimate?'<p>Estimated for '+n+' including VAT · '+gb(x.estimate)+(Number.isFinite(fee)?' · estimated delivered '+gb(x.estimate+fee):' · delivery unknown')+'. Excluded from delivered rankings and signals.</p>':'')+
  '<p>Price breaks · '+tiers(r.tiers)+'<br>Published ranges · '+(r.breaks?.map(a=>a.join('–')).join(', ')||'—')+
  '<br>Fine metal '+(r.fine_g?r.fine_g+' g':r.fine_oz?r.fine_oz+' oz':'—')+' · Purity '+(r.purity||'—')+'‰ · Available '+(r.available??'unknown')+
  (r.variants?.map(([y,q,p])=>'<br>'+y+' · '+q+' available · '+gb(p)).join('')||'')+'</p>'+
@@ -101,7 +103,7 @@ function market(){
  const t=Date.now()/1000,b=benchmark(t),n=+el('qty').value;
  el('stamp').textContent='Archive built '+date(D.built)+' UK';
  el('tiles').innerHTML=box('Gold / oz<b>'+gb(b.g)+'</b>')+box('Silver / oz<b>'+gb(b.s)+'</b>')+
- box('<b>'+(b.live?'Market open':b.dated?'Dated FX':b.at?'Market closed':'No benchmark')+'</b><small>'+date(b.at)+' · '+(b.dated?'FX '+b.dated:b.fx?'GBP/USD '+date(b.fx):'')+(b.live?'':' · Signals paused')+'</small>');
+ box('<b>'+(b.live?'Market open':b.dated?'Dated FX':b.at?'Market closed':'No benchmark')+'</b><small>'+date(b.at)+' · '+(b.dated?'FX '+b.dated:b.fx?'GBP/USD '+date(b.fx):'')+(b.live?'':' · Signals paused')+(reason?' · '+reason:'')+'</small>');
  if(!el('qty').checkValidity()||!n){el('prices').innerHTML=el('best').innerHTML='';el('counts').textContent='Enter a whole quantity from 1 to 100,000';return}
  const all=list.map(x=>quote(x,n,t,b));
  el('best').innerHTML=Object.entries(coins).map(([c,name])=>{
@@ -171,10 +173,15 @@ el('series').onchange=el('period').onchange=el('metric').onchange=chart;
 el('day').onchange=report;
 async function refresh(){
  if(document.hidden)return;
+ reason='';
  try{
  const res=await fetch('https://biquote.io/api/latest?symbols=XAUUSD&symbols=XAGUSD&symbols=GBPUSD',{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
- if(res.ok)feed=pair(await res.json(),Date.now()/1000);
- }catch{}
+ if(!res.ok)throw Error();
+ const data=await res.json();
+ reason=data.XAUUSD?.marketState==='closed'&&data.XAGUSD?.marketState==='closed'&&data.GBPUSD?.marketState==='open'?'Metals closed, currency market open':'';
+ feed=pair(data,Date.now()/1000);
+ reason='';
+ }catch{feed=undefined;reason=reason||'No valid simultaneous quotes'}
  market();
 }
 market();refresh();setInterval(refresh,900000);setInterval(market,15000);
