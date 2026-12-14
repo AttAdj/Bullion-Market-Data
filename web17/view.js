@@ -6,6 +6,12 @@ const pretty=s=>(s||'unknown').replaceAll('_',' '), box=s=>'<div class="box">'+s
 const names={baird:'Baird & Co',atkinsons:'Atkinsons',chards:'Chards',bleyer:'Bleyer',tavex:'Tavex','sharps-pixley':'Sharps Pixley','royal-mint':'Royal Mint',bullionbypost:'BullionByPost'};
 const coins={g:'Full Sovereign',q:'¼ oz gold Britannia',s:'1 oz silver Britannia',m:'Margin silver'};
 const list=[];
+// Public one-coin examples. The index check date is never a quote timestamp.
+const indexed=[
+ [735.10,'around 11 Dec 2026','gold-coins/full-sovereign-gold-coin/2027-gold-sovereign-coin/'],
+ [842.80,'November 2026','gold-coins/quarter-ounce-gold-coins/2027-14oz-gold-britannia-coin/'],
+ [52.44,'around 12 Dec 2026','britannia-silver-ounce/fractional-silver-britannias/2027-1oz-silver-britannia-coin/']
+];
 for(const [d,items] of Object.entries(D.cat))items.forEach(([c,url],i)=>{
  if(c==='-')return;
  const label=names[d]+' · '+coins[c]+(c==='m'&&d==='bleyer'?[' · mixed',' · 1997–2012',' · 2013–24'][i-3]:'');
@@ -63,19 +69,21 @@ function quote(item,n,t,b){
  const bidrow=(d==='atkinsons'?D.rows[d+(i+4)]:seq)?.findLast(x=>x.at<=t&&x.bid);
  const bid=bidrow?.bid, bidOld=t-bidrow?.at>7200;
  const spread=d!=='atkinsons'&&!bidOld&&verified&&n===1&&bidrow?.bid_min===1&&Math.abs(bidrow.at-r.at)<=600?unit-bid:undefined;
- const status=!r.unit&&!r.offer?'Unavailable':stale?'Last known':verified?'Verified':r.vat==='conflict'?'Conflicting prices':!unit&&r.offer?'Starting price':'Advertised';
- return {...item,r,latest,unit,fee,delivered,premium,product,stock,available,verified,stale,bid,bidrow,bidOld,spread,status,
+ const history=d==='bullionbypost'&&!r.unit&&!r.offer&&t>=Date.parse('2026-12-14T21:58:00Z')/1000?indexed[i]:null;
+ const status=history?'Historical index':!r.unit&&!r.offer?'Unavailable':stale?'Last known':verified?'Verified':r.vat==='conflict'?'Conflicting prices':!unit&&r.offer?'Starting price':'Advertised';
+ return {...item,r,latest,unit,fee,delivered,premium,product,stock,available,verified,stale,bid,bidrow,bidOld,spread,status,history,
  action:signal(c,b.live?premium:NaN)};
 }
 function row(x,n){
  const {r,latest,d,label,url,status,unit,fee,delivered,stock,premium,product,bid,bidrow,bidOld,spread,action}=x;
  const tiers=a=>a?.map(([q,p])=>q+'+ '+gb(p)).join(' · ')||'—';
  const check='<a target="_blank" rel="noopener noreferrer" href="'+url+'">Check price on dealer website ↗</a>';
- return '<details><summary><div><b>'+label+'</b><small>'+pretty(stock)+' · '+date(r.at)+'</small></div>'+
- '<div><b>'+gb(unit??r.unit??r.offer)+'</b><small>'+status+(n>1&&!unit?' · reference only':' · each')+'</small></div>'+
+ return '<details><summary><div><b>'+label+'</b><small>'+(x.history?'Indexed '+x.history[1]+' · quote time unknown':pretty(stock)+' · '+date(r.at))+'</small></div>'+
+ '<div><b>'+gb(unit??r.unit??r.offer??x.history?.[0])+'</b><small>'+status+(n>1&&!unit?' · reference only':' · each')+'</small></div>'+
  '<div><b>'+gb(delivered)+'</b><small>Delivered · '+pct(premium)+'</small></div>'+
  '<div><b>'+gb(bid)+'</b><small>'+(bidOld?'Last ':'' )+(d==='atkinsons'?'mixed-year ':'')+'buyback offer</small></div>'+
  '<div><em class="'+action+'">'+action+'</em><small>VAT '+pretty(r.vat)+'</small></div></summary>'+
+ (x.history?'<p>Past single-coin example only. Index checked 14 December 2026. Excluded from comparisons, charts and signals. <a href="https://www.bullionbypost.co.uk/'+x.history[2]+'">Product source</a></p>':'')+
  '<p>Product premium '+pct(product)+' · Net '+gb(r.net)+' · Delivery '+(r.shipping_estimate?'estimated '+gb(r.shipping_estimate):Number.isFinite(fee)?gb(fee):r.shipping_from?'from '+gb(r.shipping_from):'unknown')+
  (r.free_over?' · free over '+gb(r.free_over):'')+(r.parcel?' · £5 per £10,000 parcel within limits':'')+'</p>'+
  (r.vat==='conflict'?'<b>'+gb(r.net_candidate)+' advertised vs '+gb(r.gross_candidate)+' metadata. Possible VAT difference. Confirm the payable amount.</b>':'')+
@@ -102,10 +110,10 @@ function market(){
  return box('<b>'+name+'</b><small>Product each</small>'+best('unit')+'<small>Delivered total</small>'+best('delivered'));
  }).join('');
  const mode=el('filter').selectedIndex,filtered=all.filter(x=>(!el('product').value||el('product').value===x.c)&&
- [true,x.verified,!x.verified&&!x.stale&&!!(x.unit||x.r.offer),!!x.delivered,x.status==='Last known'][mode]);
+ [true,x.verified,!x.verified&&!x.stale&&!!(x.unit||x.r.offer),!!x.delivered,x.status==='Last known'||x.history][mode]);
  const key=mode===3?'delivered':'unit';
  filtered.sort((a,b)=>a.stale-b.stale||(a[key]??Infinity)-(b[key]??Infinity));
- el('counts').textContent=filtered.length+' of '+all.length+' listings · '+all.filter(x=>x.verified).length+' verified · '+all.filter(x=>x.status==='Last known').length+' last known · '+all.filter(x=>x.status==='Unavailable').length+' missing. Signals require live GBP, stock and confirmed delivery. Expand for evidence.';
+ el('counts').textContent=filtered.length+' of '+all.length+' listings · '+all.filter(x=>x.verified).length+' verified · '+all.filter(x=>!x.verified&&!x.stale&&(x.unit||x.r.offer)).length+' indicative · '+all.filter(x=>x.status==='Last known').length+' last known · '+all.filter(x=>x.history).length+' historical index · '+all.filter(x=>x.status==='Unavailable').length+' missing. Signals require live GBP, stock and confirmed delivery. Expand for evidence.';
  const opened=[...el('prices').querySelectorAll('details[open] a:last-child')].map(a=>a.href);
  el('prices').innerHTML=filtered.map(x=>row(x,n)).join('')||'No matching observations';
  for(const node of el('prices').children)if(opened.includes(node.querySelector('a:last-child')?.href))node.open=true;
