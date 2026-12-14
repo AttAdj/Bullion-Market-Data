@@ -1,0 +1,46 @@
+name: Public market dashboard
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ['Independent spot history', 'Bullion structured collector']
+    branches: [main]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ['web17/**', '.github/workflows/pages.yml', 'public-observations/*.json']
+permissions: {}
+concurrency:
+  group: public-bullion-pages
+  cancel-in-progress: false
+jobs:
+  render:
+    if: github.repository == 'AttAdj/Bullion-Market-Data' && github.ref == 'refs/heads/main' && github.event.repository.private == false && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - run: |
+          test ! -e web17/site
+          python3 -I -B web17/build.py --hosted
+          test -f web17/site/index.html
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
+        with:
+          path: web17/site
+          retention-days: 1
+  publish:
+    needs: render
+    if: github.event.repository.has_pages == true
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
