@@ -1,0 +1,1 @@
+{"dealers": {"bullionbypost": {"failures": 3, "next": 1797753340, "rows": [{"at": 1797407744, "index": 0, "status": "restricted", "url": "https://www.bullionbypost.co.uk/gold-coins/full-sovereign-gold-coin/2027-gold-sovereign-coin/"}], "status": "restricted"}, "sharps-pixley": {"failures": 3, "next": 1797753340, "rows": [], "status": "restricted"}}, "stamp": 1797407740}
