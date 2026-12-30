@@ -5,13 +5,57 @@ const date=t=>t?new Date(t*1000).toLocaleString('en-GB',{timeZone:'Europe/London
 const pretty=s=>(s||'unknown').replaceAll('_',' '), box=s=>'<div class="box">'+s+'</div>';
 const names={baird:'Baird & Co',atkinsons:'Atkinsons',chards:'Chards',bleyer:'Bleyer',tavex:'Tavex','sharps-pixley':'Sharps Pixley','royal-mint':'Royal Mint',bullionbypost:'BullionByPost'};
 const coins={g:'Full Sovereign',q:'¼ oz gold Britannia',s:'1 oz silver Britannia',m:'Margin silver'};
+const mass=c=>c==='g'?7.3218:c==='q'?31.1034768/4:31.1034768;
 const list=[];
 // Public one-coin examples. The index check date is never a quote timestamp.
+const research={
+ "sharps-pixley0": [
+  45.89,
+  "29 Dec approx. | catalogue listing",
+  "https://www.sharpspixley.com/buy-bullion?product_list_mode=grid"
+ ],
+ "sharps-pixley1": [
+  698.2,
+  "30 Dec approx. | separate catalogue also showed GBP 697.20",
+  "https://www.sharpspixley.com/buy-bullion/buy-gold/buy-coins/gold-sovereign-coins?product_list_mode=list"
+ ],
+ "sharps-pixley2": [
+  766.75,
+  "30 Dec approx. | 2026 issue",
+  "https://www.sharpspixley.com/buy-bullion/buy-gold/buy-coins?p=1&product_list_mode=list"
+ ],
+ "bullionbypost0": [
+  721,
+  "29 Dec approx. | VAT zero",
+  "https://www.bullionbypost.co.uk/new-bullion-products/2027-sovereign-range/2027-gold-sovereign-coin/"
+ ],
+ "bullionbypost1": [
+  816.9,
+  "November | one coin",
+  "https://www.bullionbypost.co.uk/gold-coins/2027-gold-coins/2027-14oz-gold-britannia-coin/"
+ ],
+ "bullionbypost2": [
+  51.84,
+  "28 Dec approx. | GBP 43.20 + 8.64 VAT",
+  "https://www.bullionbypost.co.uk/britannia-silver-ounce/fractional-silver-britannias/2027-1oz-silver-britannia-coin/"
+ ],
+ "bleyer0": [
+  714.69,
+  "30 Dec approx. | preorder, exempt",
+  "https://www.bleyerbullion.co.uk/product-category/gold/gold-coins/uk-gold-coins/page/2/"
+ ]
+};
 const indexed=[
  [735.10,'around 11 Dec 2026','gold-coins/full-sovereign-gold-coin/2027-gold-sovereign-coin/'],
  [842.80,'November 2026','gold-coins/quarter-ounce-gold-coins/2027-14oz-gold-britannia-coin/'],
  [52.44,'around 12 Dec 2026','britannia-silver-ounce/fractional-silver-britannias/2027-1oz-silver-britannia-coin/']
 ];
+// Independent price comparisons, one coin only. Never add to the dealer archive.
+const references={
+ 'sharps-pixley0':[46.85,'13 Dec 2026 03:50','2027-silver-britannia-1oz-bullion-coin'],
+ 'bullionbypost0':[731.90,'14 Dec 2026 20:08','2027-sovereign-gold-bullion-coin'],
+ 'bullionbypost2':[52.44,'13 Dec 2026 03:50','2027-silver-britannia-1oz-bullion-coin']
+};
 for(const [d,items] of Object.entries(D.cat))items.forEach(([c,url],i)=>{
  if(c==='-')return;
  const label=names[d]+' · '+coins[c]+(c==='m'&&d==='bleyer'?[' · mixed',' · 1997–2012',' · 2013–24'][i-3]:'');
@@ -41,7 +85,7 @@ function benchmark(t){
 const pct=x=>Number.isFinite(x)?x.toFixed(2)+'%':'—';
 function signal(c,x){
  if(c==='q'||!Number.isFinite(x))return 'Insufficient data';
- const v=Math.round(x*1e9)/1e9;
+ const v=Math.round(x*1e8)/1e8;
  return v<=(c==='g'?5:30)?'BUY':v<=(c==='g'?6:35)?'WAIT':'SKIP';
 }
 function quote(item,n,t,b){
@@ -70,9 +114,11 @@ function quote(item,n,t,b){
  const bidrow=(d==='atkinsons'?D.rows[d+(i+4)]:seq)?.findLast(x=>x.at<=t&&x.bid);
  const bid=bidrow?.bid, bidOld=t-bidrow?.at>7200;
  const spread=d!=='atkinsons'&&!bidOld&&verified&&n===1&&bidrow?.bid_min===1&&Math.abs(bidrow.at-r.at)<=600?unit-bid:undefined;
- const history=d==='bullionbypost'&&!r.unit&&!r.offer&&t>=Date.parse('2026-12-14T21:58:00Z')/1000?indexed[i]:null;
+ const ref=t>=Date.parse('2026-12-14T22:21:00Z')/1000?references[d+i]:null;
+ const past=t>=1798629420?research[d+i]:null;
+ const history=!r.unit&&!r.offer?(past||ref||(d==='bullionbypost'&&t>=Date.parse('2026-12-14T21:58:00Z')/1000?indexed[i]:null)):null;
  const status=history?'Historical index':!r.unit&&!r.offer?'Unavailable':stale?'Last known':verified?'Verified':r.vat==='conflict'?'Conflicting prices':!unit&&r.offer?'Starting price':'Advertised';
- return {...item,r,latest,unit,fee,delivered,estimate,premium,product,stock,available,verified,stale,bid,bidrow,bidOld,spread,status,history,
+ return {...item,r,latest,unit,fee,delivered,estimate,premium,product,stock,available,verified,stale,bid,bidrow,bidOld,spread,status,history,ref,past,
  action:signal(c,b.live?premium:NaN)};
 }
 function row(x,n){
@@ -84,10 +130,13 @@ function row(x,n){
  '<div><b>'+gb(delivered)+'</b><small>Delivered · '+pct(premium)+'</small></div>'+
  '<div><b>'+gb(bid)+'</b><small>'+(bidOld?'Last ':'' )+(d==='atkinsons'?'mixed-year ':'')+'buyback offer</small></div>'+
  '<div><em class="'+action+'">'+action+'</em><small>VAT '+pretty(r.vat)+'</small></div></summary>'+
- (x.history?'<p>Past single-coin example only. Index checked 14 December 2026. Excluded from comparisons, charts and signals. <a href="https://www.bullionbypost.co.uk/'+x.history[2]+'">Product source</a></p>':'')+
+ (x.past?'<p>Historical index only | '+gb(x.past[0])+' | '+x.past[1]+' 2026. Quote time unknown. <a href="'+x.past[2]+'">Dealer listing</a>. Excluded from signals.</p>':x.ref?'<p>Historical comparison · '+gb(x.ref[0])+' for one including delivery, as shown by <a href="https://bullioncompare.co.uk/products/'+x.ref[2]+'">BullionCompare</a> at '+x.ref[1]+' (source time). No dealer confirmation. Excluded from rankings and signals.</p>':
+ x.history?'<p>Past single-coin example only. Index checked 14 December 2026. Excluded from comparisons, charts and signals. <a href="https://www.bullionbypost.co.uk/'+x.history[2]+'">Product source</a></p>':'')+
  '<p>Product premium '+pct(product)+' · Net per coin '+gb(r.vat==='exclusive'?unit:n===1?r.net:undefined)+' · Delivery '+(r.shipping_estimate&&n===1?'estimated '+gb(r.shipping_estimate):Number.isFinite(fee)?gb(fee):r.shipping_from?'from '+gb(r.shipping_from):'unknown')+
  (r.free_over?' · free over '+gb(r.free_over):'')+(r.parcel?' · £5 per £10,000 parcel within limits':'')+'</p>'+
- (r.vat==='conflict'?'<b>'+gb(r.net_candidate)+' advertised vs '+gb(r.gross_candidate)+' metadata. Possible VAT difference. Confirm the payable amount.</b>':'')+
+ (d==='sharps-pixley'?'<p>UK policy advertises free standard below GBP 500 and free next day above GBP 500. Confirm exact threshold and order eligibility.</p>':'')+
+ (x.verified?'<p>Fine metal per GBP | product '+(1000*mass(x.c)/unit).toFixed(2)+' mg'+(delivered?' | delivered '+(1000*mass(x.c)*n/delivered).toFixed(2)+' mg':'')+'</p>':'')+
+ (r.vat==='conflict'?'<b>'+gb(r.net_candidate)+' advertised vs '+gb(r.gross_candidate)+' metadata. '+(Math.round(r.net_candidate*120)===Math.round(r.gross_candidate*100)?'Adding 20% matches to the penny.':'Possible VAT difference.')+' Confirm the payable amount.</b>':'')+
  (r.vat==='exclusive'&&unit?'<b>Before VAT · '+gb(unit*1.2)+' each estimated with 20% VAT. Confirm with dealer.</b>':'')+
  (x.estimate?'<p>Estimated for '+n+' including VAT · '+gb(x.estimate)+(Number.isFinite(fee)?' · estimated delivered '+gb(x.estimate+fee):' · delivery unknown')+'. Excluded from delivered rankings and signals.</p>':'')+
  '<p>Price breaks · '+tiers(r.tiers)+'<br>Published ranges · '+(r.breaks?.map(a=>a.join('–')).join(', ')||'—')+
@@ -120,31 +169,102 @@ function market(){
  el('prices').innerHTML=filtered.map(x=>row(x,n)).join('')||'No matching observations';
  for(const node of el('prices').children)if(opened.includes(node.querySelector('a:last-child')?.href))node.open=true;
 }
+function inspectPlot(svg){
+ if(!svg||svg.dataset.bound)return;
+ const nodes=Array.from(svg.querySelectorAll('circle'));
+ if(!nodes.length)return;
+ svg.dataset.bound='1';
+ svg.tabIndex=0;
+ const tip=document.createElement('output');
+ tip.className='pointInfo';
+ tip.hidden=true;
+ svg.after(tip);
+ const ns='http://www.w3.org/2000/svg',line=document.createElementNS(ns,'line');
+ line.setAttribute('stroke','#95630a');
+ line.setAttribute('stroke-dasharray','4 3');
+ line.setAttribute('y1','5');
+ line.setAttribute('y2',svg.viewBox.baseVal.height-10);
+ line.style.visibility='hidden';
+ line.style.pointerEvents='none';
+ svg.append(line);
+ let index=-1;
+ function hide(){
+  if(index>=0)nodes[index].classList.remove('chosen');
+  tip.hidden=true;line.style.visibility='hidden';
+ }
+ function show(i){
+  hide();index=i;
+  const dot=nodes[i],x=dot.cx.baseVal.value;
+  dot.classList.add('chosen');
+  line.setAttribute('x1',x);line.setAttribute('x2',x);line.style.visibility='visible';
+  tip.textContent=dot.querySelector('title').textContent;
+  tip.hidden=false;
+ }
+ function pick(e){
+  const matrix=svg.getScreenCTM();if(!matrix)return;
+  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
+  let nearest=-1,min=Infinity;
+  nodes.forEach((dot,i)=>{
+   const dx=dot.cx.baseVal.value-p.x,dy=dot.cy.baseVal.value-p.y;
+   const distance=dx*dx+dy*dy;
+   if(distance<min){nearest=i;min=distance}
+  });
+  if(Math.sqrt(min)*matrix.a<=(e.pointerType==='touch'?26:15))show(nearest);else hide();
+ }
+ svg.addEventListener('pointermove',e=>{if(e.pointerType!=='touch')pick(e)});
+ svg.addEventListener('pointerdown',pick);
+ svg.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')hide()});
+ svg.addEventListener('keydown',e=>{
+  if(e.key==='Escape')hide();
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+   e.preventDefault();show(Math.min(nodes.length-1,Math.max(0,index+(e.key==='ArrowRight'?1:-1))));
+  }
+ });
+}
+const uk=t=>new Date(t*1000).toLocaleString('en-GB',{timeZone:'Europe/London',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZoneName:'short'}).replace('GMT+1','BST').replace('GMT+0','GMT');
 function chart(){
  const i=el('series').selectedIndex, days=[Infinity,1,7,30][el('period').selectedIndex];
  el('metric').disabled=i<2;
- const mode=i<2?0:el('metric').selectedIndex,fmt=mode===1?pct:gb,item=list[i-2];
- let points;
- if(i<2)points=D.spots.map(p=>[p[2+i*2],p[1+i*2]]);
- else if(mode===2)points=(item.d==='atkinsons'?D.rows[item.d+(item.i+4)]:item.seq).map(r=>[r.at,r.bid]);
- else if(mode===1)points=item.seq.map(r=>{
-  const p=D.spots.findLast(p=>p[0]<=r.at&&p[2]<=r.at&&p[4]<=r.at);
-  if(!p||r.at-Math.min(p[2],p[4])>900||!r.gross||r.status!=='ok')return [r.at,null];
-  const melt=item.c==='g'?p[1]*7.3218/31.1034768:item.c==='q'?p[1]/4:p[3];
-  return [r.at,(r.gross/melt-1)*100];
+ const mode=i<2?0:el('metric').selectedIndex,item=list[i-2];
+ const fmt=v=>[1,3].includes(mode)?pct(v):mode===4?v.toFixed(3)+' mg/GBP':gb(v);
+ const metal=item?.c==='s'||item?.c==='m'?1:0;
+
+ const points=i<2?D.spots.map(p=>[p[2+i*2],p[1+i*2],'Independent archive / troy oz | FX dated '+p[5]]):
+ (mode===2&&item.d==='atkinsons'?D.rows[item.d+(item.i+4)]:item.seq).map(r=>{
+  if(mode===2)return [r.at,r.bid,'Buyback offer'+(item.d==='atkinsons'?' | mixed year':'')];
+  if(mode===0)return [r.at,r.unit,'Product only | '+pretty(r.basis)+' | VAT '+pretty(r.vat)+' | '+pretty(r.status)];
+  if(!r.gross||r.gross!==r.unit||r.status!=='ok'||!['inclusive','exempt','margin'].includes(r.vat))return [r.at,null];
+  if(mode===4)return [r.at,1000*mass(item.c)/r.gross,'Fine metal | '+gb(r.gross)+' | delivery excluded'];
+  const k=2+2*metal,p=D.spots.findLast(p=>p[0]<=r.at&&p[k]<=r.at&&r.at-p[k]<=900);
+  if(!p)return [r.at,null];
+  let fee=r.delivery;
+  if(r.unit>r.free_over)fee=0;
+  if(r.parcel&&r.unit<50000)fee=5*Math.ceil(r.unit/10000);
+  if(mode===3&&(!Number.isFinite(fee)||r.stock!=='in_stock'))return [r.at,null];
+  const cost=r.gross+(mode===3?fee:0);
+  return [r.at,100*(cost/(p[k-1]*mass(item.c)/31.1034768)-1),
+   'Indicative | product '+gb(r.gross)+(mode===3?' + delivery '+gb(fee)+' included':' | delivery excluded')+
+   '\nIndependent archive '+gb(p[k-1])+' / troy oz ('+p[k-1]+' GBP) | '+uk(p[k])+' | FX dated '+p[5]];
  });
- else points=item.seq.map(r=>[r.at,r.unit]);
+ points.sort((a,b)=>a[0]-b[0]).forEach((p,j)=>p[3]=j);
  const a=points.filter(([t,v])=>Number.isFinite(v)&&t>=now()-days*86400).sort((a,b)=>a[0]-b[0]);
  const out=el('plot');
  if(!a.length){out.textContent='No observations for this period';return}
  const lo=Math.min(...a.map(p=>p[1])),hi=Math.max(...a.map(p=>p[1])),start=a[0][0],end=a.at(-1)[0];
  let path='',dots='';
- a.forEach(([t,v],j)=>{
+ a.forEach(([t,v,note,idx],j)=>{
  const x=14+872*(t-start)/(end-start||1),y=214-195*(v-lo)/(hi-lo||1);
- path+=(!j||t-a[j-1][0]>(i<2?1800:7200)?'M':'L')+x+' '+y;
- dots+='<circle r="4" cx="'+x+'" cy="'+y+'"><title>'+date(t)+' · '+fmt(v)+'</title></circle>';
+ path+=(!j||idx!==a[j-1][3]+1||t-a[j-1][0]>(i<2?990:3900)?'M':'L')+x+' '+y;
+ dots+='<circle r="4" cx="'+x+'" cy="'+y+'"><title></title></circle>';
  });
- out.innerHTML='<b>'+fmt(a.at(-1)[1])+' · '+date(end)+'</b> · Range '+fmt(lo)+' – '+fmt(hi)+' · '+a.length+' samples'+(mode===2&&item.d==='atkinsons'?' · mixed-year offers':'')+'<svg viewBox="0 0 900 230" role="img" aria-label="Price history" fill="#146554"><path stroke="#146554" fill="none" stroke-width="2" d="'+path+'"/>'+dots+'</svg><small>'+date(start)+' → '+date(end)+'</small>';
+ const sorted=a.map(p=>p[1]).sort((x,y)=>x-y),mid=Math.floor(a.length/2);
+ const median=(sorted[mid]+sorted[Math.floor((a.length-1)/2)])/2;
+ out.innerHTML='<b>'+fmt(a.at(-1)[1])+' · '+date(end)+'</b> · Range '+fmt(lo)+' – '+fmt(hi)+' · '+a.length+' samples | Median '+fmt(median)+' | Low '+uk(a.find(p=>p[1]===lo)[0])+(mode===2&&item.d==='atkinsons'?' · mixed-year offers':'')+'<svg viewBox="0 0 900 230" role="img" aria-label="Price history" fill="#146554"><path stroke="#146554" fill="none" stroke-width="2" d="'+path+'"/>'+dots+'</svg><small>'+date(start)+' → '+date(end)+'</small>';
+ out.querySelectorAll('circle title').forEach((title,j)=>{
+  const [t,v,note]=a[j];
+  title.textContent=(item?.label||['Gold','Silver'][i])+' | '+uk(t)+' | '+fmt(v)+(i<2?' ('+v+' GBP)':'')+'\n'+note;
+ });
+ inspectPlot(out.querySelector('svg'));
 }
 function report(){
  const t=+el('day').value,p=D.spots.findLast(p=>p[0]<=t&&p[2]<=t&&p[4]<=t);
@@ -179,6 +299,8 @@ async function refresh(){
  if(!res.ok)throw Error();
  const data=await res.json();
  reason=data.XAUUSD?.marketState==='closed'&&data.XAGUSD?.marketState==='closed'&&data.GBPUSD?.marketState==='open'?'Metals closed, currency market open':'';
+ const lead=Math.max(...['XAUUSD','XAGUSD','GBPUSD'].map(key=>Date.parse(data[key].timestamp)))-Date.now();
+ if(lead>0&&lead<=30000)await new Promise(resolve=>setTimeout(resolve,lead+60));
  feed=pair(data,Date.now()/1000);
  reason='';
  }catch{feed=undefined;reason=reason||'No valid simultaneous quotes'}
